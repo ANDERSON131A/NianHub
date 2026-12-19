@@ -1,0 +1,21 @@
+{
+    "id": "branch",
+    "title": "追問與合併(資料情境)",
+    "description": "話題裡冒出一群新詞就拆成子話題;之後的追問各自落在子話題或父話題 —— 期望寫的是分組與父子關係",
+    "options": { "agent": false },
+    "script": [
+        { "who": "alice", "id": "s1", "say": "咖啡烘焙溫度" },
+        { "who": "alice", "id": "s2", "say": "咖啡研磨刻度" },
+        { "who": "alice", "id": "s3", "say": "烘焙溫度曲線" },
+        { "who": "bob", "id": "s4", "say": "磨豆機刀盤轉速", "replyTo": "s1" },
+        { "who": "bob", "id": "s5", "say": "刀盤轉速噪音", "replyTo": "s1" },
+        { "who": "erin", "id": "s6", "say": "磨豆機噪音很大" },
+        { "who": "carol", "id": "s7", "say": "咖啡烘焙產區" }
+    ],
+    "expect": {
+        "decisions": ["s1:new", "s2:join", "s3:join", "s4:reply", "s5:reply", "s6:join", "s7:join"],
+        "groups": { "general": [["s1", "s2", "s3", "s7"], ["s4", "s5", "s6"]] },
+        "tree": { "general": { "t2": "t1" } },
+        "splits": 1
+    }
+}

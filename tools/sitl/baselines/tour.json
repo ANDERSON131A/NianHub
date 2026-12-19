@@ -1,0 +1,47 @@
+{
+  "scenario": "tour",
+  "title": "展示流程",
+  "baseline": {
+    "channels": {
+      "general": {
+        "digest": "ba4bd3f514b93ea96504b6f3dd987c621f7e58db9ea28f8bbf2e2dcdbc14fbbe",
+        "topics": 5,
+        "child": 0,
+        "archived": 4,
+        "entries": 14
+      }
+    },
+    "tally": {
+      "new": 5,
+      "join": 5,
+      "reply": 2
+    },
+    "counters": {
+      "hub": {
+        "delivered": 26,
+        "dropped": 0,
+        "timedOut": 0,
+        "circuitBroken": 0,
+        "errors": 0
+      },
+      "gates": {
+        "asked": 24,
+        "claimed": 0,
+        "timedOut": 0
+      }
+    },
+    "agent": {
+      "tasks": 2,
+      "done": 2,
+      "denied": 1,
+      "timeouts": 0,
+      "stopped": 0,
+      "failures": 0,
+      "calls": 4
+    },
+    "model": {
+      "behavior": "tools",
+      "calls": 4
+    }
+  }
+}

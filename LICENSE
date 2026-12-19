@@ -1,0 +1,27 @@
+著作權聲明與使用限制 / COPYRIGHT NOTICE AND TERMS OF USE
+
+Copyright © 2026 ancraft. All rights reserved.
+
+一、本軟體(代號「一念之間」,機器識別 up70)包含其原始碼、文件、範例、測試與隨附的一切素材
+    (以下合稱「本軟體」),其著作權與智慧財產權均由著作權人保留。
+二、未經著作權人事先書面同意,任何人不得以任何形式或方式使用、複製、修改、翻譯、散布、公開、
+    再授權、出租、出借本軟體之任何部分,亦不得對其進行反向工程、反組譯或反編譯。
+三、本軟體按「現狀」提供,不含任何明示或默示之擔保(包括但不限於適售性、特定用途之適用性
+    與不侵權)。在任何情況下,著作權人不對因使用或無法使用本軟體所生之任何損害負責。
+四、持有本軟體的副本不取得任何權利。以本軟體作為其他專案的一部分,須另行取得著作權人的
+    書面授權。
+
+1. This software (codename「一念之間」, machine identifier up70), including its source code, documentation,
+   examples, tests and all accompanying materials (the "Software"), is proprietary. All copyrights and
+   intellectual property rights in the Software are reserved by the copyright holder.
+2. No part of the Software may be used, copied, modified, translated, distributed, published, sublicensed,
+   leased or lent, nor reverse-engineered, decompiled or disassembled, in any form or by any means, without
+   the prior written permission of the copyright holder.
+3. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+   LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+   IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM OR ANY DAMAGES WHATSOEVER ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE USE OR INABILITY TO USE THE SOFTWARE.
+4. Possession of a copy of the Software grants no rights. Using the Software as part of another project
+   requires a separate written license from the copyright holder.
+
+著作權人 / Copyright holder:ancraft(見 package.json 的 author)

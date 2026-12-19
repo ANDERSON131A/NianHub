@@ -1,0 +1,39 @@
+{
+  "scenario": "archive",
+  "title": "時間推進(資料情境)",
+  "baseline": {
+    "channels": {
+      "general": {
+        "digest": "e970a645f307768fbc8f6b8fbe8359bf345a6e4019334dfa7ca57251a2ddc36c",
+        "topics": 4,
+        "child": 0,
+        "archived": 2,
+        "entries": 7
+      }
+    },
+    "tally": {
+      "new": 4,
+      "reply": 1,
+      "join": 1
+    },
+    "counters": {
+      "hub": {
+        "delivered": 7,
+        "dropped": 0,
+        "timedOut": 0,
+        "circuitBroken": 0,
+        "errors": 0
+      },
+      "gates": {
+        "asked": 7,
+        "claimed": 0,
+        "timedOut": 0
+      }
+    },
+    "agent": null,
+    "model": {
+      "behavior": "normal",
+      "calls": 0
+    }
+  }
+}

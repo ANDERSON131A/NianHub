@@ -1,0 +1,39 @@
+{
+  "scenario": "time",
+  "title": "時間推進",
+  "baseline": {
+    "channels": {
+      "general": {
+        "digest": "4be8d29267aeb1d042f5767b28f049cb4ad9fc7344a3bc1a9f2e654d85c06718",
+        "topics": 5,
+        "child": 0,
+        "archived": 3,
+        "entries": 7
+      }
+    },
+    "tally": {
+      "new": 5,
+      "reply": 1,
+      "join": 1
+    },
+    "counters": {
+      "hub": {
+        "delivered": 7,
+        "dropped": 0,
+        "timedOut": 0,
+        "circuitBroken": 0,
+        "errors": 0
+      },
+      "gates": {
+        "asked": 7,
+        "claimed": 0,
+        "timedOut": 0
+      }
+    },
+    "agent": null,
+    "model": {
+      "behavior": "normal",
+      "calls": 0
+    }
+  }
+}

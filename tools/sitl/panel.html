@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一念之間(up70) · 軟體在環模擬台</title>
+<style>
+  :root{--bg:#0b0f14;--panel:#121821;--line:#26313d;--fg:#dbe6f2;--dim:#7d8ea1;
+    --orange:#f0964a;--blue:#5aa9f8;--purple:#b48cf2;--green:#4fc27b;--pink:#f27ab5;--yellow:#e8c35a;--red:#f26d6d;--cyan:#5ac8fa}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;font-size:13px;
+    display:flex;flex-direction:column;overflow:hidden}
+  header{display:flex;align-items:center;gap:16px;padding:8px 18px;background:#0e141b;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;color:var(--blue)}
+  .hitem{color:var(--dim);font-size:12.5px}
+  .hitem b{color:var(--fg);font-weight:600}
+  .note{margin-left:auto;color:var(--yellow)}
+  #stage{flex:1;display:grid;grid-template-columns:1.12fr 1.06fr 0.96fr;gap:10px;padding:10px;min-height:0}
+  .col{background:var(--panel);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .col h3{margin:0;padding:8px 14px;font-size:12.5px;color:var(--dim);border-bottom:1px solid var(--line);font-weight:normal;
+    display:flex;align-items:center;gap:10px;white-space:nowrap}
+  .col h3 label{margin-left:auto;display:flex;align-items:center;gap:5px;cursor:pointer;font-size:11.5px}
+  .col h3 .qbtn{margin-left:auto}
+  .body{flex:1;overflow-y:auto;padding:8px 10px;scrollbar-width:thin;min-height:0}
+  .grow{flex:1.4}
+  .hint{color:var(--dim);font-size:11.5px;padding:4px 2px;line-height:1.6}
+  .sub{color:var(--dim);font-size:10.5px;margin:10px 0 2px}
+  /* 分頁:即時 / 重放(中欄) */
+  .tabs{display:flex;align-items:center;gap:2px;padding:0 10px;border-bottom:1px solid var(--line)}
+  .tab{background:none;border:none;border-bottom:2px solid transparent;color:var(--dim);font-size:12.5px;padding:9px 14px 7px;cursor:pointer}
+  .tab:hover{color:var(--fg)}
+  .tab.on{color:var(--blue);border-bottom-color:var(--blue)}
+  .tab .badge{font-size:10.5px;color:var(--yellow);margin-left:5px}
+  .pane{flex:1;display:flex;flex-direction:column;min-height:0}
+  .pane[hidden]{display:none}
+  /* 對話 */
+  .cmsg{margin:6px 0;font-size:13px;line-height:1.5;display:flex;gap:8px;align-items:baseline}
+  .cmsg .cwho{min-width:96px;color:var(--dim);font-size:11.5px;flex:none}
+  .cmsg.bot .cwho{color:var(--green)}
+  .cmsg.user .cwho{color:var(--cyan)}
+  .cmsg.sys .cwho{color:var(--yellow)}
+  .cmsg.sys .ctext{color:var(--dim);font-size:12px;white-space:pre-wrap}
+  .cmsg.act .ctext{color:var(--yellow)}
+  .cmsg .ctext{flex:1;word-break:break-word;white-space:pre-wrap}
+  .cmsg .fold{background:none;border:none;color:var(--dim);cursor:pointer;font-size:11px;padding:0;opacity:.8}
+  .cmsg .fold:hover{color:var(--blue)}
+  /* 指令的輸出太長就先收起來(只留前六行),按一下展開 */
+  .cmsg.folded{flex-wrap:wrap}
+  .cmsg.folded .ctext > div:nth-child(n+7){display:none}
+  .cmsg.folded .fold{flex-basis:100%;text-align:right}
+  .cmsg .rbtn{background:none;border:1px solid var(--line);color:var(--dim);border-radius:4px;font-size:10px;cursor:pointer;padding:0 5px;opacity:0;flex:none}
+  .cmsg .clickwho{cursor:pointer}
+  .cmsg .clickwho:hover{color:var(--blue);text-decoration:underline}
+  .cmsg:hover .rbtn,.cmsg:hover .mvsel,.cmsg .mvsel:focus{opacity:1}
+  .cmsg .rbtn:hover{color:var(--blue);border-color:var(--blue)}
+  .cmsg.replied{border-left:2px solid var(--purple);padding-left:6px}
+  .epbadge{font-size:9.5px;color:var(--purple);border:1px solid var(--purple);border-radius:8px;padding:0 5px;opacity:.85}
+  /* 手動歸屬修正:每一則旁邊的選單,選了目標話題就搬過去 */
+  .cmsg .mvsel{background:#0d131a;border:1px solid var(--line);color:var(--dim);border-radius:4px;font-size:10.5px;cursor:pointer;padding:0 2px;opacity:0;flex:none;max-width:96px}
+  #composer{border-top:1px solid var(--line);padding:8px 10px}
+  #replyChip{display:none;background:#1d2a3a;border:1px solid var(--purple);color:var(--purple);border-radius:6px;
+    font-size:11.5px;padding:3px 8px;margin-bottom:6px}
+  #replyChip button{background:none;border:none;color:var(--dim);cursor:pointer;float:right}
+  .crow,.row{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
+  .crow label{color:var(--dim);font-size:11.5px;display:flex;align-items:center;gap:4px}
+  .crow .spacer{flex:1}
+  .crow input,.crow select{background:#0d131a;border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:3px 8px;font-size:12px}
+  #channel{width:104px} #who{width:96px} #actVerb{width:96px} #actTarget{width:170px}
+  .qbtn{background:#141c26;border:1px solid var(--line);color:var(--dim);border-radius:6px;padding:3px 9px;font-size:11.5px;cursor:pointer}
+  .qbtn:hover{color:var(--blue);border-color:var(--blue)}
+  #textInput{flex:1;background:#0d131a;border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:6px 10px;font-size:13px}
+  #textInput:focus{outline:none;border-color:var(--blue)}
+  #sendBtn{background:#1d3a5f;border:1px solid var(--blue);color:var(--blue);border-radius:6px;padding:4px 16px;cursor:pointer;font-size:13px}
+  #sendBtn:hover{background:#254a75}
+  #sendBtn:disabled{opacity:.5;cursor:default}
+  /* 判定 */
+  #decVerdict{font-size:12.5px;line-height:1.6;min-height:20px}
+  #decVerdict b{color:var(--green)}
+  .covrow{display:flex;align-items:center;gap:6px;font-size:11px;margin:3px 0}
+  .covrow .nm{width:44px;color:var(--dim)}
+  .covrow .bar{flex:1;height:8px;background:#0a0e13;border-radius:4px;overflow:hidden}
+  .covrow .fill{height:100%;border-radius:4px;transition:width .4s}
+  .covrow .val{width:38px;color:var(--dim);text-align:right}
+  .termsrow{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+  .termsrow .chip{font-size:10.5px;background:#1a2230;border:1px solid var(--line);border-radius:10px;padding:1px 8px;color:var(--dim)}
+  #decHistory div{border-bottom:1px dashed var(--line);padding:3px 0;font-size:11.5px;line-height:1.5}
+  #decHistory .cov{color:var(--dim);font-size:10.5px}
+  #decHistory .split{color:var(--purple)}
+  #decHistory .move{color:var(--blue)}
+  /* 話題森林 */
+  .topic{border:1.5px solid var(--line);border-radius:10px;padding:6px 8px;margin:6px 0;background:#0d131a;transition:box-shadow .4s}
+  .topic .thead{font-size:12px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+  .topic .tid{font-weight:bold}
+  .topic .tmeta{color:var(--dim);font-size:10.5px}
+  .topic .ttags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+  .topic .ttags .chip{font-size:10.5px;background:#12203a;border:1px solid var(--blue);border-radius:9px;padding:0 7px;color:var(--blue)}
+  .topic .tmsgs{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+  .topic .tmsg{font-size:11px;border-radius:6px;padding:2px 8px;background:#141c26;border:1px solid var(--line);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .topic .tmsg b{color:var(--dim);font-weight:normal}
+  .topic .tmsg.ep{border-color:var(--green);color:var(--green)}
+  .topic .tmsg.act{border-color:var(--yellow);color:var(--yellow)}
+  .topic.child{margin-left:22px;background:#101720}
+  .topic.archived{opacity:.55}
+  .topic.flash{box-shadow:0 0 12px 2px var(--blue)}
+  /* 路由參數的滑桿(重放分頁) */
+  .prow{display:grid;grid-template-columns:minmax(116px,150px) 1fr auto;gap:2px 10px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line)}
+  .prow:last-child{border-bottom:none}
+  .prow .pname{font-family:Consolas,monospace;font-size:12px}
+  .prow.dirty .pname{color:var(--yellow)}
+  .prow input[type=range]{width:100%;margin:0;accent-color:var(--blue);cursor:pointer}
+  .prow .pval{display:flex;align-items:center;gap:6px;justify-content:flex-end;min-width:170px;font-size:11.5px}
+  .prow .pval b{font-family:Consolas,monospace;font-weight:normal;color:var(--fg)}
+  .prow .reset{background:none;border:none;color:var(--dim);cursor:pointer;font-size:10.5px;padding:0;text-decoration:underline}
+  .prow .reset:hover{color:var(--blue)}
+  .prow .pabout{grid-column:1 / -1;color:var(--dim);font-size:11px;line-height:1.5}
+  /* 重放的比較 */
+  .cmp{display:flex;gap:8px;align-items:baseline;font-size:12px;padding:3px 0;line-height:1.5}
+  .cmp b{flex:none;font-weight:normal;font-family:Consolas,monospace}
+  .cmp.same b{color:var(--green)}
+  .cmp.diff b{color:var(--yellow)}
+  /* 重放分頁的高度分配:比較區依內容的高度(有上限),其餘留給參數列與重放的森林 —— 六個滑桿一次看得到 */
+  #paramPanel{flex:5 1 auto}
+  #replayCompare{flex:0 0 auto;max-height:240px}
+  #forestReplay{flex:3 1 auto}
+  /* 日誌與統計 */
+  #logList{font-family:Consolas,monospace;font-size:11px;line-height:1.6;color:var(--dim)}
+  #logList .warn{color:var(--yellow)} #logList .error{color:var(--red)} #logList .info{color:var(--fg)}
+  #statsBody table{border-collapse:collapse;width:100%}
+  #statsBody th,#statsBody td{border-bottom:1px dashed var(--line);padding:3px 6px;font-size:11.5px;text-align:left;vertical-align:top}
+  #statsBody th{color:var(--dim);font-weight:normal;white-space:nowrap;width:3.6em}
+  #statsBody td b{color:var(--fg);font-weight:600}
+  #statsBody td span{color:var(--dim)}
+  @media (max-width:1100px){
+    body{overflow:auto;height:auto;min-height:100%}
+    #stage{grid-template-columns:1fr}
+    .body{max-height:46vh}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>一念之間(up70) · 軟體在環模擬台</h1>
+  <span class="hitem">插件:<b id="plugins">載入中…</b></span>
+  <span class="hitem">端點:<b id="endpoints"></b></span>
+  <span class="hitem">模型:<b id="model"></b></span>
+  <span class="hitem">模擬時間:<b id="clock"></b></span>
+  <span class="hitem">連線:<b id="conn">連線中…</b></span>
+  <span class="hitem note">體驗台 · 只綁本機 · 不載 .env · 模型是模擬的</span>
+</header>
+<div id="stage">
+  <div class="col">
+    <h3>對話(生產同一條管線:接入層 → 內核 → 第一方插件 → 回覆回到頁面)</h3>
+    <div class="body" id="chatList"></div>
+    <div id="composer">
+      <div id="replyChip"><span id="replyText"></span><button id="replyClear" title="取消回覆">✕</button></div>
+      <div class="crow">
+        <label>以誰的身分 <select id="who"></select></label>
+        <label>頻道 <input id="channel" value="general" maxlength="64" spellcheck="false"></label>
+        <span class="spacer"></span>
+        <button class="qbtn" data-cmd="/crowd mix 8" title="倒入一群人的對話">倒人群</button>
+        <button class="qbtn" data-cmd="/time +30m" title="推進模擬時間">時間 +30m</button>
+        <button class="qbtn" data-cmd="/model slow 1500" title="模型想很久,超過任務期限">模型 slow</button>
+        <button class="qbtn" data-cmd="/model normal" title="模型恢復正常">模型 normal</button>
+        <button class="qbtn" data-cmd="/help" title="模擬台的指令清單">/help</button>
+      </div>
+      <div class="crow">
+        <label title="平台觀察到的活動(加入、釘選……):不是誰說的話,歸檔為話題的上下文,不影響歸屬">活動 <select id="actVerb">
+          <option value="join">join</option>
+          <option value="leave">leave</option>
+          <option value="pin">pin</option>
+          <option value="unpin">unpin</option>
+          <option value="rename">rename</option>
+          <option value="purge">purge</option>
+        </select></label>
+        <label>對象 <input id="actTarget" maxlength="256" placeholder="成員或訊息(可省略)" spellcheck="false"></label>
+        <span class="spacer"></span>
+        <button class="qbtn" id="actBtn" title="以目前的身分,在目前的頻道送出這個活動">送出活動</button>
+      </div>
+      <div class="row">
+        <input id="textInput" placeholder="輸入訊息…(@agent 點名 · >>內容 回覆上一則 · /help 模擬台的指令)" autocomplete="off" maxlength="2000">
+        <button id="sendBtn">送出</button>
+      </div>
+      <div class="hint">Enter 送出 · <code>@agent</code> 點名助手(只有 owner 點名才會回)· <code>&gt;&gt;內容</code> 回覆上一則 · 點暱稱插入點名 · 點訊息右側的 ↩ 回覆那一則 · 訊息右側的選單把它搬到別的話題</div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="tabs">
+      <button id="tabLive" class="tab on" title="此刻的全貌:每一則的判定與話題森林">即時</button>
+      <button id="tabReplay" class="tab" title="同一份輸入在別的參數下怎麼分">重放<span id="replayBadge" class="badge"></span></button>
+    </div>
+    <div id="paneLive" class="pane">
+      <h3>前處理判定(每一則訊息落在哪裡、憑什麼)</h3>
+      <div class="body grow">
+        <div id="decVerdict"></div>
+        <div id="decBars"></div>
+        <div id="decTerms" class="termsrow"></div>
+        <div class="sub">判定歷史(近 12 則,新的在上)</div>
+        <div id="decHistory"></div>
+      </div>
+      <h3>話題容器森林 · <span id="forestChannel">#general</span></h3>
+      <div class="body grow" id="forest"></div>
+    </div>
+    <div id="paneReplay" class="pane" hidden>
+      <h3>路由參數 <span class="hint">拖動滑桿就生效:之後的判定用新參數</span></h3>
+      <div class="body" id="paramPanel"></div>
+      <h3>重放:同一份輸入在目前的參數下怎麼分 <button class="qbtn" id="replayBtn" title="只重放分群(不跑模型、不派發端點),不改變模擬台">重放一次</button></h3>
+      <div class="body" id="replayCompare"></div>
+      <h3>話題容器森林(重放)· <span id="forestReplayChannel">#general</span></h3>
+      <div class="body grow" id="forestReplay"></div>
+    </div>
+  </div>
+  <div class="col">
+    <h3>管線日誌 <label><input type="checkbox" id="coreToggle" checked> 核心逐則訊息</label></h3>
+    <div class="body grow" id="logList"></div>
+    <h3>統計</h3>
+    <div class="body" id="statsBody"></div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const PALETTE = ['#f0964a', '#5aa9f8', '#4fc27b', '#f27ab5', '#e8c35a', '#b48cf2'];
+const WHY = { new: '新話題誕生', join: '歸屬話題', 'join-child': '歸子話題', 'spawn-child': '誕生子話題',
+  reply: '回覆鏈', tag: '點名歸屬', answer: '問答歸屬', activity: '活動事件', dedup: '重複略過' };
+
+// 路由參數的滑桿:畫面上的選擇範圍與進階。合格的範圍以設定表為準(說明來自服務);
+// 超出這裡的值仍可由 API 設定,滑桿會延伸到它。clean 把滑桿上的小數誤差去掉(0.05 的倍數)
+const RANGE = {
+  joinThreshold: { min: 0, max: 1, step: 0.05, clean: v => Number(v.toFixed(2)) },
+  spawnThreshold: { min: 0, max: 1, step: 0.05, clean: v => Number(v.toFixed(2)) },
+  archiveTtlMs: { min: 0, max: 3600000, step: 60000 },
+  maxDepth: { min: 1, max: 4, step: 1 },
+  splitWindow: { min: 1, max: 16, step: 1 },
+  coverageWindow: { min: 0, max: 100, step: 1 },
+  // 分群的可調整參數(roadmap 7.6、3.2):四項自 2026-12-16 起是預設(子話題重建詞彙、拆分至少遷走 3 則、
+  // 只取人類訊息、次數加權),其餘三項仍是候選(預設值 = 現行行為);開關是 0 / 1
+  coverageNormalize: { min: 0, max: 2, step: 1 },
+  termCountWeighting: { min: 0, max: 1, step: 1 },
+  keywordHalfLifeMs: { min: 0, max: 3600000, step: 60000 },
+  childVocabularyRebuild: { min: 0, max: 1, step: 1 },
+  splitMinSize: { min: 2, max: 8, step: 1 },
+  humanOnlyKeywords: { min: 0, max: 1, step: 1 },
+  minSharedTerms: { min: 1, max: 5, step: 1 },
+  // 非同步分群策略的期限(2026-12-18,預設 5000 毫秒;0 = 不限時):內建策略是同步的,模擬台上不受影響
+  strategyTimeoutMs: { min: 0, max: 30000, step: 1000 }
+};
+// 參數的值怎麼顯示:時間類的參數(閒置歸檔、關鍵字的半衰期)以分鐘計,其餘就是設定表上的數字
+const show = (name, value) => ((name === 'archiveTtlMs' || name === 'keywordHalfLifeMs') && value ? `${value / 60000} 分` : String(value));
+
+// ── 小工具:一律用 textContent 放文字(訊息內容不經過 HTML 解析) ──
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key === 'class') node.className = value;
+    else if (key === 'text') node.textContent = value;
+    else if (key === 'title') node.title = value;
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value === true ? '' : value);
+  }
+  for (const child of children) if (child !== null && child !== undefined && child !== false) node.append(child);
+  return node;
+}
+const hint = text => el('div', { class: 'hint', text });
+const colorCache = new Map();
+const colorOf = id => {
+  if (!colorCache.has(id)) colorCache.set(id, PALETTE[colorCache.size % PALETTE.length]);
+  return colorCache.get(id);
+};
+const pad = n => String(n).padStart(2, '0');
+const fmt = ms => { const d = new Date(ms); return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+const currentChannel = () => $('channel').value.trim() || 'general';
+
+// ── 頁面自己的狀態 ──
+let latest = null;            // 最近一次的全貌
+let fetchedAt = 0;            // 取得全貌的真實時刻(時鐘自己往前走)
+let replyTarget = null;       // { id }:下一則訊息要回覆的對象
+const notes = [];              // 指令的輸出:{ after: 時間線位置, lines }。它們不是對話,只留在這一頁
+const openNotes = new Set();   // 被展開的指令輸出(重新整理畫面時保持展開)
+const seenSplits = new Set();
+const seenMoves = new Set();
+let flash = { id: null, until: 0 };
+let replay = null;            // 最近一次重放的結果(重放分頁)
+const sliders = new Map();     // 路由參數 → { info, range, value, row, reset }(滑桿只建一次,之後原地更新)
+let dragging = null;          // 正在拖動的滑桿(參數名):別因為別處的更新把它拉回去
+
+// ── SSE:有變化就來取全貌(對話、判定、話題、日誌、統計一次帶回) ──
+const es = new EventSource('/events');
+es.addEventListener('hello', () => { setConn('已連線'); refresh(); });
+es.addEventListener('change', () => schedule());
+es.onopen = () => setConn('已連線');
+es.onerror = () => setConn('連線中斷,重連中…');
+function setConn(text) { $('conn').textContent = text; }
+let timer = null;
+function schedule() { clearTimeout(timer); timer = setTimeout(refresh, 120); }
+async function refresh() {
+  try {
+    const res = await fetch('/api/state');
+    if (res.ok) render(await res.json());
+  } catch { /* 連線中斷:下一聲通知或重連後再取 */ }
+}
+
+// ── 送東西進服務:四個寫入端點共用。頁面自己的佇列:一次送一件,回應依序處理 ──
+// 回傳服務的 JSON;失敗時回 null,並在對話裡留一行說明
+let queue = Promise.resolve();
+let pending = 0;              // 送出去還沒回來的件數
+function post(path, body) {
+  const request = async () => {
+    try {
+      const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || !data.ok) { failNote(data && data.error ? data.error : '服務沒有回應'); return null; }
+      return data;
+    } catch { failNote('服務沒有回應'); return null; }
+  };
+  queue = queue.then(request, request);
+  pending++;
+  $('sendBtn').disabled = true;
+  const settle = () => { pending--; $('sendBtn').disabled = pending > 0; };
+  return queue.then(data => { settle(); return data; }, error => { settle(); throw error; });
+}
+
+// ── 送出一行:一則訊息,或一個模擬台的指令 ──
+async function submit(body) {
+  if (pending) return;                          // 上一件還沒回來
+  const data = await post('/api/input', body);
+  // 指令的輸出接在目前最後一則對話後面(空白回覆也算一聲回應)
+  if (data && data.lines.length) notes.push({ after: lastN(data.state), lines: data.lines.map(line => `» ${line}`) });
+  if (data) render(data.state);
+  $('textInput').focus();
+}
+function send() {
+  const line = $('textInput').value.trim();
+  if (!line || pending) return;
+  const body = { line, channel: currentChannel() };
+  if (replyTarget && !line.startsWith('/')) { body.replyToId = replyTarget.id; clearReply(); }
+  $('textInput').value = '';
+  submit(body);
+}
+$('sendBtn').addEventListener('click', send);
+$('textInput').addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+for (const button of document.querySelectorAll('.qbtn[data-cmd]')) button.addEventListener('click', () => submit({ line: button.dataset.cmd }));
+
+// ── 活動:平台觀察到的(加入、釘選……),以目前的身分、在目前的頻道送出 ──
+$('actBtn').addEventListener('click', async () => {
+  const target = $('actTarget').value.trim();
+  const data = await post('/api/activity', { activity: $('actVerb').value, target: target || null, channel: currentChannel() });
+  if (data) render(data.state);
+});
+
+// 身分就是 /as:選了立刻生效
+function fillWho(speaker) {
+  const names = [...new Set(['owner', 'alice', 'bob', 'carol', 'dave', 'erin', 'frank', speaker])];
+  $('who').replaceChildren(...names.map(name => el('option', { value: name, text: name })));
+  $('who').value = speaker;
+}
+$('who').addEventListener('change', () => submit({ line: `/as ${$('who').value}` }));
+$('channel').addEventListener('change', () => { if (latest) renderForest(latest); });
+$('coreToggle').addEventListener('change', () => { if (latest) renderLogs(latest); });
+$('replyClear').addEventListener('click', clearReply);
+function setReply(item) {
+  replyTarget = { id: item.id };
+  $('replyText').textContent = `↩ 回覆 ${item.who}:${[...item.text].slice(0, 18).join('')}`;
+  $('replyChip').style.display = 'block';
+  $('textInput').focus();
+}
+function clearReply() { replyTarget = null; $('replyChip').style.display = 'none'; }
+// 點暱稱插入 @點名(tag 語法由內核解析,頁面只負責輸入;名字有大小寫之分)
+function mention(who) {
+  const input = $('textInput');
+  input.value = `${input.value.replace(/\s*$/, '')} @${who} `;
+  input.focus();
+}
+
+// ── 中欄的分頁:即時 / 重放 ──
+function showTab(name) {
+  $('tabLive').classList.toggle('on', name === 'live');
+  $('tabReplay').classList.toggle('on', name === 'replay');
+  $('paneLive').hidden = name !== 'live';
+  $('paneReplay').hidden = name !== 'replay';
+}
+$('tabLive').addEventListener('click', () => showTab('live'));
+$('tabReplay').addEventListener('click', () => showTab('replay'));
+
+// ── 呈現 ──
+function render(state) {
+  latest = state;
+  fetchedAt = Date.now();
+  $('plugins').textContent = state.plugins.join('、');
+  $('endpoints').textContent = state.endpoints.join('、');
+  $('model').textContent = state.model.behavior;
+  $('clock').textContent = state.time;
+  fillWho(state.speaker);
+  renderChat(state);
+  renderDecisions(state);
+  renderForest(state);
+  renderParams(state);
+  renderReplay();
+  renderLogs(state);
+  renderStats(state);
+}
+setInterval(() => { if (latest) $('clock').textContent = fmt(latest.now + Date.now() - fetchedAt); }, 1000);
+
+const lastN = state => (state && state.chat.length ? state.chat[state.chat.length - 1].n : 0);
+function failNote(reason) {
+  notes.push({ after: lastN(latest), lines: [`✗ 送不出去:${reason}`] });
+  if (latest) renderChat(latest);
+}
+
+// 指令的輸出:超過六行先收起來,按一下才展開
+const NOTE_FOLD = 6;
+function noteNode(note) {
+  const node = el('div', { class: 'cmsg sys' }, el('span', { class: 'cwho', text: '模擬台' }),
+    el('span', { class: 'ctext' }, ...note.lines.map(text => el('div', { text }))));
+  if (note.lines.length <= NOTE_FOLD) return node;
+  const sync = () => { toggle.textContent = openNotes.has(note) ? '⋯ 收合' : `⋯ 展開其餘 ${note.lines.length - NOTE_FOLD} 行`; };
+  const toggle = el('button', { class: 'fold', onclick: () => {
+    if (openNotes.has(note)) openNotes.delete(note); else openNotes.add(note);
+    node.classList.toggle('folded');
+    sync();
+  } });
+  if (!openNotes.has(note)) node.classList.add('folded');
+  sync();
+  node.append(toggle);
+  return node;
+}
+
+// 手動歸屬修正:在話題裡的每一則(人說的、端點的回覆)旁邊有一個選單,選了目標話題就搬過去(/move)
+function moveSelect(item, state) {
+  if (!item.id || item.kind === 'activity' || item.topic === null) return null;
+  const topics = (state.channels[item.channel] ? state.channels[item.channel].topics : []).map(t => t.topicId);
+  if (topics.length < 2) return null;           // 頻道裡只有一個話題:沒有別的地方可搬
+  const select = el('select', { class: 'mvsel', title: '手動歸屬修正:把這一則搬到另一個話題',
+    onchange: () => { if (select.value) submit({ line: `/move ${item.id} ${select.value} ${item.channel}` }); } },
+  el('option', { value: '', text: '搬到…' }), ...topics.map(id => el('option', { value: id, text: id })));
+  return select;
+}
+function chatNode(item, state) {
+  const reply = item.kind === 'reply';
+  const activity = item.kind === 'activity';
+  const style = reply ? (item.topic ? 'bot' : 'sys') : activity ? 'sys act' : 'user';
+  const who = el('span', { class: 'cwho', title: item.at ? fmt(item.at) : null }, `[${item.channel}] `,
+    activity ? el('span', { text: item.who })
+      : el('span', { class: 'clickwho', title: '點擊插入 @點名', onclick: () => mention(item.who) }, item.who),
+    reply && item.endpoint ? el('span', { class: 'epbadge', title: '產生這一則的端點', text: item.endpoint }) : null,
+    item.replyTo ? ' ↩' : null);
+  const text = el('span', { class: 'ctext', text: activity ? `▸ ${item.text}${item.target ? ` → ${item.target}` : ''}` : item.text });
+  const button = item.id && !activity ? el('button', { class: 'rbtn', title: '回覆這一則(歸屬其話題)', onclick: () => setReply(item) }, '↩') : null;
+  return el('div', { class: `cmsg ${style}${item.replyTo ? ' replied' : ''}` }, who, text, button, moveSelect(item, state));
+}
+function renderChat(state) {
+  const list = $('chatList');
+  const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 48;     // 本來就貼著底部,更新後才繼續貼著
+  const frag = document.createDocumentFragment();
+  const under = at => notes.filter(note => note.after === at);
+  for (const note of under(0)) frag.append(noteNode(note));
+  for (const item of state.chat) {
+    frag.append(chatNode(item, state));
+    for (const note of under(item.n)) frag.append(noteNode(note));
+  }
+  list.replaceChildren(frag);
+  if (stick) list.scrollTop = list.scrollHeight;
+}
+
+function renderDecisions(state) {
+  const rows = [...state.decisions.map(d => ({ seq: d.seq, d })), ...state.splits.map(s => ({ seq: s.seq, s })), ...(state.moves ?? []).map(m => ({ seq: m.seq, m }))]
+    .sort((a, b) => b.seq - a.seq).slice(0, 12);
+  const top = state.decisions[0] ?? null;
+  if (!top) {
+    $('decVerdict').replaceChildren(hint('送出第一則訊息後,這裡即時顯示每一則的判定…'));
+    $('decBars').replaceChildren(); $('decTerms').replaceChildren(); $('decHistory').replaceChildren();
+    return;
+  }
+  $('decVerdict').replaceChildren(el('div', {}, el('b', { text: WHY[top.decision] ?? top.decision }), ' → ',
+    el('b', { text: top.topicId ?? '(未歸檔)' }), ` · #${top.channel} · 詞彙 ${top.terms.length} 個:${top.author}:「${top.content}」`));
+  $('decBars').replaceChildren(...(top.scores.length ? top.scores.map(s => el('div', { class: 'covrow' },
+    el('span', { class: 'nm', text: s.topicId }),
+    el('div', { class: 'bar' }, el('div', { class: 'fill', style: `width:${Math.round(s.coverage * 100)}%;background:${colorOf(s.topicId)}` })),
+    el('span', { class: 'val', text: `${Math.round(s.coverage * 100)}%` }))) : [hint('此刻沒有其他未歸檔的話題可比對(新話題誕生)')]));
+  $('decTerms').replaceChildren(...top.terms.map(term => el('span', { class: 'chip', text: term })));
+  const seen = new Set();
+  $('decHistory').replaceChildren(...rows.map(row => {
+    if (row.s) {
+      const fresh = !seenSplits.has(row.seq);
+      seenSplits.add(row.seq);
+      if (fresh) flash = { id: row.s.child, until: Date.now() + 2500 };
+      return el('div', { class: 'split', text: `拆分:${row.s.parent} → ${row.s.child}(新詞:${row.s.novel.join(' / ')};遷走 ${row.s.moved} 則)` });
+    }
+    if (row.m) {
+      const fresh = !seenMoves.has(row.seq);
+      seenMoves.add(row.seq);
+      if (fresh) flash = { id: row.m.to, until: Date.now() + 2500 };
+      return el('div', { class: 'move', text: `搬移:${row.m.from} → ${row.m.to}(手動歸屬)` });
+    }
+    const d = row.d;
+    const cov = d.scores.filter(s => s.coverage > 0).slice(0, 3).map(s => `${s.topicId} ${Math.round(s.coverage * 100)}%`).join(' · ');
+    return el('div', {}, el('span', { style: `color:${colorOf(d.topicId)}` }, `#${d.seq} ${d.author}:「${d.content}」 → ${d.topicId ?? '—'}`),
+      ` (${WHY[d.decision] ?? d.decision})`, cov ? el('span', { class: 'cov', text: `  ${cov}` }) : null);
+  }));
+}
+
+// 話題裡一則的預覽:活動事件寫成〔動詞〕對象
+const brief = m => (m.kind === 'activity' ? `〔${m.activity}〕${m.target ?? ''}` : m.content);
+// 話題盒。glow:剛誕生或剛被搬入的話題亮一下 —— 只用在意時的森林(重放裡的編號不代表同一件事)
+function topicBox(t, glow = true) {
+  const kids = el('div');
+  const node = el('div', { class: `topic${t.depth ? ' child' : ''}${t.archived ? ' archived' : ''}` }, el('div', { class: 'thead' },
+    el('span', { class: 'tid', style: `color:${colorOf(t.topicId)}`, text: t.topicId }),
+    el('span', { class: 'tmeta', text: `${t.msgCount} 則 · ${t.participants.join('、')}${t.archived ? ' · 已歸檔' : ''}` })),
+    t.tags.length ? el('div', { class: 'ttags' }, ...t.tags.map(tag => el('span', { class: 'chip', text: tag }))) : null,
+    el('div', { class: 'tmsgs' }, ...t.msgs.map(m => el('span', { class: `tmsg${m.endpoint ? ' ep' : ''}${m.kind === 'activity' ? ' act' : ''}`, title: brief(m) },
+      el('b', { text: `${m.author} ` }), brief(m)))), kids);
+  if (glow && flash.id === t.topicId && Date.now() < flash.until) node.classList.add('flash');
+  return { node, kids };
+}
+// 話題森林:topics 是某個頻道的話題清單(即時的全貌,或重放的結果)
+function forestInto(node, topics, empty, glow = true) {
+  if (!topics.length) { node.replaceChildren(hint(empty)); return; }
+  const root = el('div');
+  const stack = [];                       // 目前敞開的祖先:子話題掛在父話題的盒子裡
+  for (const t of topics) {
+    const box = topicBox(t, glow);
+    while (stack.length > t.depth) stack.pop();
+    (stack.length ? stack[stack.length - 1].kids : root).append(box.node);
+    stack.push(box);
+  }
+  node.replaceChildren(root);
+}
+function renderForest(state) {
+  const name = currentChannel();
+  $('forestChannel').textContent = `#${name}`;
+  $('forestReplayChannel').textContent = `#${name}`;
+  forestInto($('forest'), state.channels[name] ? state.channels[name].topics : [], '送出第一則訊息後,話題容器會在這裡生長…');
+  forestInto($('forestReplay'), replay && replay.channels[name] ? replay.channels[name].topics : [],
+    replay ? '重放的結果裡沒有這個頻道的話題' : '還沒有重放的結果:按上面的「重放一次」', false);
+}
+
+// ── 重放分頁:路由參數的滑桿 ──
+// 一個參數一列:名稱、滑桿、目前的值;下面一行是設定表的說明。放開滑桿就送出去
+// (同一張設定表驗證,不合格回 400,規則寫在對話裡)。與預設不同時名稱轉黃,多一個「還原預設」
+function paramRow(info) {
+  const spec = RANGE[info.name];
+  const range = el('input', { type: 'range', min: spec.min, max: spec.max, step: spec.step,
+    oninput: () => { dragging = info.name; value.textContent = show(info.name, range.value); },
+    onchange: () => setParam(info.name, (spec.clean ?? Number)(range.value)) });
+  const value = el('b');
+  const reset = el('button', { class: 'reset', text: '還原預設', title: `預設 ${show(info.name, info.def)}`, onclick: () => setParam(info.name, info.def) });
+  const row = el('div', { class: 'prow' }, el('span', { class: 'pname', text: info.name }), range,
+    el('span', { class: 'pval' }, value, reset),
+    el('span', { class: 'pabout', text: `${info.about};預設 ${show(info.name, info.def)}` }));
+  sliders.set(info.name, { info, range, value, row, reset });
+  return row;
+}
+function renderParams(state) {
+  if (!sliders.size) $('paramPanel').replaceChildren(...state.paramInfo.map(paramRow));
+  for (const [name, { info, range, value, row, reset }] of sliders) {
+    const current = state.params[name] ?? info.def;
+    if (name !== dragging) range.value = current;
+    range.max = Math.max(RANGE[name].max, current);   // 由 API 設了超出滑桿範圍的值:滑桿延伸到它
+    value.textContent = show(name, current);
+    row.classList.toggle('dirty', current !== info.def);
+    reset.hidden = current === info.def;
+  }
+}
+async function setParam(name, value) {
+  const data = await post('/api/params', { [name]: value });
+  dragging = null;
+  if (data) render(data.state);
+  else if (latest) renderParams(latest);              // 沒送成:滑桿回到服務目前的值
+}
+
+// ── 重放:同一份輸入在目前的參數下怎麼分(只重放分群,不改變模擬台) ──
+// 結果是「某一刻的輸入 × 某一組參數」算的:之後有新輸入或參數變了,就標成過期
+const replayStale = () => !latest || !replay || replay.upTo !== lastN(latest)
+  || replay.moveSeq !== (latest.moves.at(-1)?.seq ?? null)
+  || !latest.paramInfo.every(p => replay.params[p.name] === latest.params[p.name]);
+function renderReplay() {
+  const stale = replayStale();
+  $('replayBadge').textContent = replay ? (stale ? '已過期' : Object.values(replay.compare).some(c => !c.identical) ? '有差異' : '') : '';
+  if (!replay) {
+    $('replayCompare').replaceChildren(hint('按「重放一次」:把到目前為止的輸入,在目前的參數下重放進一個全新的分群器 —— 只重放分群,不改變模擬台'));
+    return;
+  }
+  const { counts, compare } = replay;
+  const line = ([name, c]) => {
+    const label = el('b', { text: `#${name}` });
+    if (c.identical) return el('div', { class: 'cmp same' }, label, '與即時相同');
+    const why = [c.moved ? `落點不同 ${c.moved} 則` : '', c.onlyA ? `只在即時 ${c.onlyA} 則` : '', c.onlyB ? `只在重放 ${c.onlyB} 則` : '']
+      .filter(Boolean).join('、');
+    return el('div', { class: 'cmp diff' }, label, `不同:即時 ${c.topicsA} 個話題、重放 ${c.topicsB} 個${why ? `;${why}` : ''}`,
+      c.samePartition ? '(只是話題編號或順序不同)' : null);
+  };
+  $('replayCompare').replaceChildren(el('div', { class: 'hint' },
+    `重放了 ${counts.messages} 則訊息、${counts.activities} 則活動、${counts.replies} 則回覆`,
+    counts.skipped ? `;略過 ${counts.skipped} 則未歸檔的內容` : null,
+    counts.unplaced ? `;有 ${counts.unplaced} 則回覆認不出該落在哪個話題,沒有重放` : null,
+    stale ? '。這是調參數、搬移或有新輸入之前的結果:再按一次重放' : null,
+    '。手動搬移不重演;平台看不到的內容(別的來源寫進話題的)不在重放裡'), ...Object.entries(compare).map(line));
+}
+$('replayBtn').addEventListener('click', async () => {
+  const data = await post('/api/replay', {});
+  if (data) { replay = data.replay; renderReplay(); if (latest) renderForest(latest); }
+});
+
+// 「核心逐則訊息」開關管的是逐則的追蹤:內核日誌的 debug 行,以及直接寫主控台的逐則輸出。
+// 其餘的內核日誌、警告與錯誤一律顯示
+const perMessage = entry => entry.level === 'debug' || (entry.source === 'console' && entry.level !== 'warn' && entry.level !== 'error');
+const visible = entry => $('coreToggle').checked || !perMessage(entry);
+function renderLogs(state) {
+  const list = $('logList');
+  const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 24;
+  list.replaceChildren(...state.logs.map(entry => el('div', { class: entry.level, text: entry.line, hidden: !visible(entry) })));
+  if (stick || state.logs.length < 20) list.scrollTop = list.scrollHeight;
+}
+
+// 統計:一行一類,「名稱 數值 · 名稱 數值」;排不下就自然換行
+function renderStats(state) {
+  const { counters, tally, agent, model } = state;
+  const cell = pairs => el('td', {}, ...pairs.flatMap(([label, value], index) =>
+    [index ? ' · ' : null, label ? `${label} ` : null, el('b', { text: String(value) })]));
+  const row = (name, pairs) => el('tr', {}, el('th', { text: name }), cell(pairs));
+  const kinds = Object.entries(tally);
+  $('statsBody').replaceChildren(el('table', {},
+    row('匯流排', [['送達', counters.hub.delivered], ['略過', counters.hub.dropped], ['逾時', counters.hub.timedOut],
+      ['熔斷', counters.hub.circuitBroken], ['錯誤', counters.hub.errors]]),
+    row('閘門', [['詢問', counters.gates.asked], ['認領', counters.gates.claimed], ['逾時', counters.gates.timedOut]]),
+    row('助手', agent
+      ? [['任務', `${agent.tasks}(完成 ${agent.done})`], ['拒絕', agent.denied], ['逾時', agent.timeouts], ['失敗', agent.failures], ['停止', agent.stopped]]
+      : [['', '(停用)']]),
+    row('判定', kinds.length ? kinds : [['', '(無)']]),
+    row('模型', [['行為', model.behavior], ['呼叫', `${model.calls} 次`]])));
+}
+</script>
+</body>
+</html>

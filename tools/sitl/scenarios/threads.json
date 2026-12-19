@@ -1,0 +1,19 @@
+{
+    "id": "threads",
+    "title": "兩條線(資料情境)",
+    "description": "同一個頻道裡兩段交錯的對話:回覆鏈、點名與詞彙各自把訊息帶回該去的話題 —— 整個情境只是一份資料",
+    "options": { "agent": false },
+    "script": [
+        { "who": "alice", "id": "a1", "say": "想在陽台種薄荷" },
+        { "who": "bob", "id": "b1", "say": "無人機圖傳訊號斷線" },
+        { "who": "carol", "id": "c1", "say": "薄荷需要多少陽光" },
+        { "who": "dave", "id": "d1", "say": "圖傳延遲很嚴重" },
+        { "who": "erin", "id": "e1", "say": "請 @alice 一起種嗎" },
+        { "who": "frank", "id": "f1", "say": ">>我也遇到斷線", "replyTo": "b1" }
+    ],
+    "expect": {
+        "decisions": ["a1:new", "b1:new", "c1:join", "d1:join", "e1:tag", "f1:reply"],
+        "groups": { "general": [["a1", "c1", "e1"], ["b1", "d1", "f1"]] },
+        "counters": { "hub.errors": 0 }
+    }
+}

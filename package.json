@@ -1,0 +1,35 @@
+{
+  "name": "up70",
+  "version": "1.1.0",
+  "private": true,
+  "description": "中央文字處理系統內核（ANCP 容器、非 AI 話題分群、對等端點匯流排與插件載入）",
+  "main": "./src/public.js",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/public.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test test/",
+    "build": "npx ncc build index.js -o dist"
+  },
+  "keywords": [
+    "ancraft",
+    "ancp",
+    "up70"
+  ],
+  "author": "ancraft",
+  "license": "UNLICENSED",
+  "dependencies": {},
+  "devDependencies": {
+    "@vercel/ncc": "^0.38.3"
+  }
+}

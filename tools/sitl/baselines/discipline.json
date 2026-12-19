@@ -1,0 +1,60 @@
+{
+  "scenario": "discipline",
+  "title": "人群的紀律",
+  "baseline": {
+    "channels": {
+      "ask": {
+        "digest": "ad4810e83f65ff55d4e0981a7ef26f39dedba4e562fa47fa2e3c0b701cf23b14",
+        "topics": 2,
+        "child": 0,
+        "archived": 0,
+        "entries": 7
+      },
+      "general": {
+        "digest": "83f5b447e7f6bf318d14875083096d78354747fed2a03b266ca56b29fef59193",
+        "topics": 4,
+        "child": 0,
+        "archived": 0,
+        "entries": 8
+      },
+      "loop": {
+        "digest": "704ef625f4d21027fb1d5cec47374f78ba7c131a320c1fe007e036716b009f55",
+        "topics": 1,
+        "child": 0,
+        "archived": 0,
+        "entries": 67
+      }
+    },
+    "tally": {
+      "new": 7,
+      "join": 8
+    },
+    "counters": {
+      "hub": {
+        "delivered": 225,
+        "dropped": 0,
+        "timedOut": 0,
+        "circuitBroken": 1,
+        "errors": 1
+      },
+      "gates": {
+        "asked": 30,
+        "claimed": 0,
+        "timedOut": 0
+      }
+    },
+    "agent": {
+      "tasks": 1,
+      "done": 1,
+      "denied": 5,
+      "timeouts": 0,
+      "stopped": 0,
+      "failures": 0,
+      "calls": 1
+    },
+    "model": {
+      "behavior": "normal",
+      "calls": 1
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "scenario": "limits",
+  "title": "期限與額度",
+  "baseline": {
+    "channels": {
+      "ask": {
+        "digest": "dba78d32b0a6106ef4576956998ece8471484eec754378b9d6ae41d0c147239d",
+        "topics": 1,
+        "child": 0,
+        "archived": 0,
+        "entries": 10
+      }
+    },
+    "tally": {
+      "new": 1,
+      "join": 1,
+      "tag": 5
+    },
+    "counters": {
+      "hub": {
+        "delivered": 20,
+        "dropped": 0,
+        "timedOut": 0,
+        "circuitBroken": 0,
+        "errors": 0
+      },
+      "gates": {
+        "asked": 14,
+        "claimed": 0,
+        "timedOut": 0
+      }
+    },
+    "agent": {
+      "tasks": 5,
+      "done": 3,
+      "denied": 0,
+      "timeouts": 1,
+      "stopped": 0,
+      "failures": 1,
+      "calls": 4
+    },
+    "model": {
+      "behavior": "normal",
+      "calls": 4
+    }
+  }
+}

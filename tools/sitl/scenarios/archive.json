@@ -1,0 +1,30 @@
+{
+    "id": "archive",
+    "title": "時間推進(資料情境)",
+    "description": "話題閒置超過 10 分鐘就歸檔、回覆鏈喚醒它;活動落在它對象所在的話題 —— 時間是模擬的,跑到一半就檢查當下的狀態",
+    "options": { "agent": false },
+    "script": [
+        { "who": "alice", "id": "a1", "say": "想在陽台種薄荷" },
+        { "who": "bob", "id": "b1", "say": "無人機圖傳訊號斷線" },
+        { "label": "一開始", "expectNow": { "archived": { "general": [] }, "tally": { "new": 2 } } },
+        { "advance": "11m" },
+        { "who": "dave", "id": "d1", "say": "晚餐吃什麼" },
+        { "label": "推進 11 分鐘後來了新訊息", "expectNow": { "archived": { "general": ["t1", "t2"] } } },
+        { "who": "erin", "id": "e1", "say": ">>我也遇到斷線", "replyTo": "b1" },
+        { "label": "回覆鏈喚醒被回覆的話題", "expectNow": { "archived": { "general": ["t1"] } } },
+        { "advance": "9m" },
+        { "who": "frank", "id": "f1", "say": "早餐吃什麼" },
+        { "label": "才過 9 分鐘,還沒超過 10 分鐘", "expectNow": { "archived": { "general": ["t1"] } } },
+        { "advance": "2m" },
+        { "activity": "pin", "target": "a1", "who": "grace" },
+        { "label": "活動不是訊息:不觸發歸檔,也不喚醒它落腳的已歸檔話題", "expectNow": { "archived": { "general": ["t1"] } } },
+        { "who": "henry", "id": "g1", "say": "公車末班車幾點" },
+        { "label": "再來一則訊息:喚醒過的舊話題又閒置了 11 分鐘,再次歸檔", "expectNow": { "archived": { "general": ["t1", "t2"] } } }
+    ],
+    "expect": {
+        "decisions": ["a1:new", "b1:new", "d1:new", "e1:reply", "f1:join", "g1:new"],
+        "groups": { "general": [["a1"], ["b1", "e1"], ["d1", "f1"], ["g1"]] },
+        "archived": { "general": ["t1", "t2"] },
+        "counters": { "hub.errors": 0 }
+    }
+}

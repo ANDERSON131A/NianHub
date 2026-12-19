@@ -1,0 +1,39 @@
+{
+  "scenario": "branch",
+  "title": "追問與合併(資料情境)",
+  "baseline": {
+    "channels": {
+      "general": {
+        "digest": "f77466642e048193efd88b14272581a3f79de3d8398592f040d046147eb55231",
+        "topics": 2,
+        "child": 1,
+        "archived": 0,
+        "entries": 7
+      }
+    },
+    "tally": {
+      "new": 1,
+      "join": 4,
+      "reply": 2
+    },
+    "counters": {
+      "hub": {
+        "delivered": 7,
+        "dropped": 0,
+        "timedOut": 0,
+        "circuitBroken": 0,
+        "errors": 0
+      },
+      "gates": {
+        "asked": 7,
+        "claimed": 0,
+        "timedOut": 0
+      }
+    },
+    "agent": null,
+    "model": {
+      "behavior": "normal",
+      "calls": 0
+    }
+  }
+}

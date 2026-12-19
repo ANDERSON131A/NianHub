@@ -1,0 +1,40 @@
+{
+  "scenario": "threads",
+  "title": "兩條線(資料情境)",
+  "baseline": {
+    "channels": {
+      "general": {
+        "digest": "e6d3f50a8facd297a6283932c54caa7aec5119210c7414365e16edeb8c6b3c74",
+        "topics": 2,
+        "child": 0,
+        "archived": 0,
+        "entries": 6
+      }
+    },
+    "tally": {
+      "new": 2,
+      "join": 2,
+      "tag": 1,
+      "reply": 1
+    },
+    "counters": {
+      "hub": {
+        "delivered": 6,
+        "dropped": 0,
+        "timedOut": 0,
+        "circuitBroken": 0,
+        "errors": 0
+      },
+      "gates": {
+        "asked": 6,
+        "claimed": 0,
+        "timedOut": 0
+      }
+    },
+    "agent": null,
+    "model": {
+      "behavior": "normal",
+      "calls": 0
+    }
+  }
+}

@@ -1,0 +1,43 @@
+# Node modules
+node_modules/
+
+# Environment variables
+.env
+
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# Build output
+dist/
+build/
+
+# Other files
+.DS_Store
+tempjson/
+
+# 生產資料複本(備份輸出)
+backups/
+
+# 本機輔助文件
+log/
+
+# 機密與憑證(版控只收 .env.example 模板)
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+
+# OS / 編輯器雜訊
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+__pycache__/
+
+# 插件(git 外:外服整合不進版控,內核零依賴)
+/plugins/

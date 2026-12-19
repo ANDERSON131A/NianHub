@@ -1,0 +1,45 @@
+{
+  "scenario": "hub",
+  "title": "信息機場",
+  "baseline": {
+    "channels": {
+      "general": {
+        "digest": "0ceed4c8c7aa63dd1a98c75159723131434716df5612d7c6964ea3dc458ee235",
+        "topics": 7,
+        "child": 2,
+        "archived": 0,
+        "entries": 24
+      },
+      "kitchen": {
+        "digest": "170d443b4681da528cc116c9a44824ce48c0920a48756dc00ad1ba60cb6f29b6",
+        "topics": 3,
+        "child": 0,
+        "archived": 0,
+        "entries": 6
+      }
+    },
+    "tally": {
+      "new": 8,
+      "join": 22
+    },
+    "counters": {
+      "hub": {
+        "delivered": 30,
+        "dropped": 0,
+        "timedOut": 0,
+        "circuitBroken": 0,
+        "errors": 0
+      },
+      "gates": {
+        "asked": 30,
+        "claimed": 0,
+        "timedOut": 0
+      }
+    },
+    "agent": null,
+    "model": {
+      "behavior": "normal",
+      "calls": 0
+    }
+  }
+}

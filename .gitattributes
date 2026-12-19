@@ -1,0 +1,5 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+*.sh text eol=lf
+# 部署範例檔在 Linux 上使用,換行固定為 LF(Windows 上簽出也是)
+examples/deploy/** text eol=lf

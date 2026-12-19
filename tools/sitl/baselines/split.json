@@ -1,0 +1,39 @@
+{
+  "scenario": "split",
+  "title": "追問與合併",
+  "baseline": {
+    "channels": {
+      "general": {
+        "digest": "803755b02934b90369ee27c4155cb473218a311eb9a76354303b99009c6e5b8c",
+        "topics": 2,
+        "child": 1,
+        "archived": 0,
+        "entries": 8
+      }
+    },
+    "tally": {
+      "new": 1,
+      "join": 5,
+      "reply": 2
+    },
+    "counters": {
+      "hub": {
+        "delivered": 8,
+        "dropped": 0,
+        "timedOut": 0,
+        "circuitBroken": 0,
+        "errors": 0
+      },
+      "gates": {
+        "asked": 8,
+        "claimed": 0,
+        "timedOut": 0
+      }
+    },
+    "agent": null,
+    "model": {
+      "behavior": "normal",
+      "calls": 0
+    }
+  }
+}

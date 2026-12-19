@@ -1,0 +1,39 @@
+# up70.service — 無頭宿主的服務管理器單元(systemd;範例,尚未實測)
+#
+# 放到 /etc/systemd/system/up70.service,路徑設定放在 /etc/up70/up70.env(見同目錄的 up70.env)。
+# 程式是原始碼形式,放在 /opt/up70(清單見 docs/deployment.md 的「兩種部署清單」)。
+# 啟用與操作:
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now up70        # 開機自啟,並立刻啟動
+#   sudo systemctl status up70              # 狀態;日誌:journalctl -u up70 -f
+#   sudo systemctl stop up70                # 送 SIGTERM,宿主等 kernel.stop() 走完才退出
+#
+# 退出策略:結束碼 0 = 正常停止,不重啟;結束碼 1(環境問題、設定的值不合規、啟動或關機失敗)
+# 或被訊號終結 = 失敗,5 秒後重啟(Restart=on-failure)。連續失敗時請先看日誌,別讓它一直重啟。
+
+[Unit]
+Description=一念之間(up70)— 無頭宿主
+After=network.target
+
+[Service]
+Type=simple
+User=up70
+Group=up70
+# 固定的工作目錄:程式與它的相對路徑都從這裡算(.env 也在這裡,第一次啟動會自動建立範本)
+WorkingDirectory=/opt/up70
+# 這個部署的設定(絕對路徑)以「外部環境變數」進來 —— 優先於工作目錄的 .env
+EnvironmentFile=/etc/up70/up70.env
+# node 要在服務的 PATH 裡(/usr/bin 或 /usr/local/bin);以 nvm 之類裝在自家目錄的,請改成 node 的絕對路徑
+ExecStart=/usr/bin/env node examples/headless/host.mjs --port 7788
+Restart=on-failure
+RestartSec=5
+# 停止:送 SIGTERM(預設的 KillSignal),最多等 30 秒;宿主收到訊號就開始關機,收完才退出
+KillSignal=SIGTERM
+TimeoutStopSec=30
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
