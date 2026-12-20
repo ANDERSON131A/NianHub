@@ -91,6 +91,7 @@ export class TopicDemuxer {
         this.channels = new Map();          // channelId → state(同步註冊,防並發重複載入)
         this._channelPromises = new Map();  // channelId → 載入 promise
         this._chains = new Map();           // channelId → 最後一筆 classify 的 promise(關機排空用,見 flushAll)
+        this.workCount = 0;                 // 受理的分類／寫入／排程工作總數(admission counter,關機 drain 用)
         // 話題序號隨實例獨立計數(新實例等同冷啟動行程),還原磁碟時會推進至既有最大值
         this._topicSeq = 0;
         // 話題標籤的快取:話題物件 → { head, tail, length, tags }(見 _tagsOf)
@@ -399,6 +400,7 @@ export class TopicDemuxer {
         }).finally(() => {
             if (key !== null) state.pendingIds.delete(key);
         });
+        this.workCount++;
         this._chains.set(channelId, run);
         return run;
     }
@@ -621,6 +623,7 @@ export class TopicDemuxer {
         }).finally(() => {
             if (key !== null) state.pendingIds.delete(key);
         });
+        this.workCount++;
         this._chains.set(channelId, run);
         return run;
     }
@@ -676,6 +679,7 @@ export class TopicDemuxer {
             await this._ensureEntries(state, state.topics.get(target) ?? null);                           // 目標話題也是
             return this._moveEntry(state, key, target);
         });
+        this.workCount++;
         this._chains.set(channelId, run);
         return run;
     }
@@ -937,6 +941,7 @@ export class TopicDemuxer {
     _schedulePersist(channelId, delay = this.cfg.persistDelayMs) {
         const state = this.channels.get(channelId);
         if (!state) return;
+        this.workCount++;
         state.dirtySeq++;
         clearTimeout(state.persistTimer);
         state.persistTimer = setTimeout(() => {

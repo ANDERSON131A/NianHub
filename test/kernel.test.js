@@ -187,7 +187,9 @@ test('PluginLoader:teardown(ctx)、onTeardown(LIFO + 錯誤隔離)與 unregister
         // tmp 已被插件自身 unregisterEndpoint 移除,只剩 keep
         assert.deepEqual(kernel.hub.list().map(e => e.id), ['a-fail:keep']);
 
-        await kernel.stop();
+        const stopError = await kernel.stop().then(() => null, error => error);
+        assert.ok(stopError instanceof AggregateError, '清理錯誤會彙整回報');
+        assert.deepEqual(stopError.errors.map(error => error.message), ['teardown 模擬失敗', 'hook2 模擬清理失敗']);
         assert.deepEqual(kernel.hub.list(), []);
         const lines = fs.readFileSync(logFile, 'utf8').trim().split('\n');
         assert.deepEqual(lines, [

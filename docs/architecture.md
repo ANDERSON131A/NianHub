@@ -62,20 +62,25 @@ up70 是一個**零執行期外部依賴的中央文字處理微內核**。架�
 - `kernel.services`（`ServiceRegistry`）：
   - `register(name, instance, { dispose, start })`
   - `get(name)` / `has(name)` / `list()`
-- `kernel.attachAdapter(adapter)`：將任意實作 `MessageCatch` 介面（發出 `newMessage` 事件、可選 `registerTo(hub)` 與 `close()`）的平台接入層接上內核。
+- `kernel.attachAdapter(adapter)`：將任意實作 `MessageCatch` 介面（發出 `newMessage` 事件、可選 `registerTo(hub)`、`pauseIncoming()` 與 `close()`）的平台接入層接上內核；核心已關機或正在關機時以 `ERR_UP70_STATE` 拒絕。`pauseIncoming()` 在關機時先停止接收新輸入；`close()` 保留到所有排空、卸載與服務釋放之後才呼叫。
+- `createKernel({ beforeMessage })`：可選的線上訊息前處理回呼 `(message) => message | null`，在 `isBot`／閘門／歸檔之前執行；回傳替換後的訊息或 `null` 丟棄。歷史重播不經過它，回呼的等待計入 `gateway.whenIdle()`。
+- `createKernel({ stopHooks })`：可選的宿主關機鉤子 `{ quiesce(context), drainExternal(context) }`，`context = { reason, deadline }`；`quiesce` 在停接輸入之後、第一次排空之前，`drainExternal` 在第一次排空之後（用來把外部來源的工作注入內核），之後再排空一次。
 - `await kernel.start()`：依註冊順序啟動服務並執行 `plugins.loadAll()`。並行呼叫共用同一個進行中的啟動；失敗時回滾（卸載已載入的插件、已啟動的服務逆序釋放）、階段回到 `created`，可以重試（以原始錯誤拒絕）。
-- `await kernel.stop(reason, { timeoutMs })`：具防重入保護的確定性關機序列。順序即依賴順序：
-  1. 關機預告：`plugins.notifyStopping(reason)` —— 依載入順序執行各插件以 `ctx.onStopping(fn)` 登記的回呼（帶著停止的原因），在停接輸入、排空與落盤之前。慢端點據此收手，關機不必等它的期限
-  2. 停止已掛載的接入層（不再接新輸入）
-  3. `demuxer.flushAll()`（排空在途分類並完整原子落盤；只寫有變動的頻道）
-  4. `gateway.whenIdle()` → `userService.whenIdle()`（在途訊息的閘門、分派與統計寫入收尾）
-  5. `hub.drain()`（等到各端點序列鏈完全靜止，含排空期間互相觸發的派發）
-  6. `demuxer.flushAll()`（排空期間端點才寫回的 entry 落盤；沒有端點寫回時，這一次一個頻道都不寫）
-  7. `plugins.unloadAll()`（註銷端點與閘門，並執行插件 `teardown` / `onTeardown`）
-  8. `demuxer.flushAll()`（插件在 `teardown` / `onTeardown` 裡寫回的 entry 落盤；沒有寫回時一個頻道都不寫）
-  9. 逆序呼叫 `services` 註冊的 `dispose()` 釋放資源
+- `await kernel.drain()`：等待所有已受理工作靜止 —— 每輪 `demuxer.flushAll()` → `gateway.whenIdle()` → `userService.whenIdle()` → `hub.drain()` → `demuxer.flushAll()`，直到接入計數（`received`、`gateway.workCount`、`userService.workCount`、`hub.workCount`、`demuxer.workCount`）連續兩輪不變；沒有輪數上限。各步驟的非彙整錯誤會收集成 `AggregateError` 一次拋出。
+- `await kernel.stop(reason, { timeoutMs, deadline })`（亦接受 `stop({ reason, timeoutMs, deadline })`）：具防重入保護的確定性關機序列（同步重入拿到同一個 Promise）。順序即依賴順序：
+  1. 等進行中的 `start()` 底定（若啟動失敗，回滾已完成，這裡只收階段）
+  2. 關機預告：`plugins.notifyStopping(reason)` —— 依載入順序執行各插件以 `ctx.onStopping(fn)` 登記的回呼（帶著停止的原因），在停接輸入、排空與落盤之前。慢端點據此收手，關機不必等它的期限
+  3. 停止已掛載的接入層：對每個不重複的 adapter 呼叫 `pauseIncoming()`（仍不關閉、仍保留 `newMessage` 監聽）
+  4. 宿主 `stopHooks.quiesce(context)`
+  5. 排空：`demuxer.flushAll()` → `gateway.whenIdle()` → `userService.whenIdle()` → `hub.drain()` → `demuxer.flushAll()`（在途訊息、統計與端點序列鏈靜止，端點回寫的 entry 落盤；只寫有變動的頻道）
+  6. 宿主 `stopHooks.drainExternal(context)`（若有），之後再走一次步驟 5 的排空
+  7. 解除接入層的 `newMessage` 監聽（兩個排空完成之後；排空期間 adapter 仍能送出晚到的回報）
+  8. `plugins.unloadAll()`（註銷端點與閘門，並執行插件 `teardown` / `onTeardown`）
+  9. `demuxer.flushAll()`（插件在 `teardown` / `onTeardown` 裡寫回的 entry 落盤；沒有寫回時一個頻道都不寫）
+  10. 逆序呼叫 `services` 註冊的 `dispose()` 釋放資源
+  11. 最後關閉接入層：`adapter.close()`（或 `rl.close()`）
 
-  **期限與容錯**：總期限 = `options.timeoutMs` ?? 設定表的 `stopTimeoutMs`（毫秒；0 = 不限時）。上面每一個步驟以剩餘期限為界：逾時就記下步驟名、跳過，走完其餘收尾；每個插件回呼與服務 `dispose()` 另以 `CALLBACK_CAP_MS`（1 秒）為限。落盤失敗不再中斷後續收尾，全部走完才拋出第一個落盤錯誤（`ERR_UP70_PERSIST_TIMEOUT` 表示有頻道在期限內沒寫入、保持待寫）。全部乾淨才進 `stopped`；否則階段停在 `stopping`，以 `ERR_UP70_STOP_TIMEOUT` 或該落盤錯誤拒絕。發生過什麼記在 `kernel.status().guards.lastStop`。`src/core/deadline.js`、`src/core/errors.js`；`test/lifecycle-guard.test.js`。
+  **期限與容錯**：總期限 = `options.timeoutMs` ?? 設定表的 `stopTimeoutMs`（毫秒；0 = 不限時）。上面每一個步驟以剩餘期限為界：逾時就記下步驟名、跳過，走完其餘收尾；每個插件回呼、宿主 `stopHooks` 與服務 `dispose()` 另以 `CALLBACK_CAP_MS`（1 秒）為限。落盤、清理與接入層關閉錯誤都不中斷後續收尾；全部走完才以 `AggregateError` 拒絕（`.errors` 依序包含各項錯誤；`.code` 依序取第一個落盤錯誤碼、逾時時的 `ERR_UP70_STOP_TIMEOUT`、否則 `ERR_UP70_STOP_FAILED`；逾時時 `.details = { steps, timeoutMs }`）。`ERR_UP70_PERSIST_TIMEOUT` 表示有頻道在期限內沒寫入、保持待寫。全部乾淨才進 `stopped`；否則階段停在 `stopping`。發生過什麼記在 `kernel.status().guards.lastStop`。`src/core/deadline.js`、`src/core/errors.js`；`test/lifecycle-guard.test.js`、`test/stop-hooks.test.js`、`test/kernel-drain.test.js`。
 
 **套件的公開入口**（`src/public.js`）：別的專案以套件名稱匯入（`import { createKernel, MemoryTopicStore } from 'up70'`）拿到的成員由 `package.json` 的 `main` / `exports` 指向這裡 —— 只做轉匯出：`createKernel` 與 `ServiceRegistry`、兩種儲存層、內建的分群策略與工具箱（§3.8）、傳輸層的協議函式庫（§5，與 `ctx.transport` 同一份）、日誌器、錯誤類別與版本常數。名單以外的路徑封裝在套件裡；終端機入口 `index.js` 是執行檔，不是模組。型別宣告在 `types/index.d.ts`（手寫、零依賴）：介面的成員**名稱**由 `tools/gen-docs.mjs --check` 與程式雙向核對，成員的**型別**由 `tools/types-check.mjs` 以型別消費者範例實際編譯。哪一些成員有相容承諾、改了它們要做什麼，見 [versioning.md](versioning.md)。
 
@@ -285,7 +290,7 @@ ctx.reply(target, text, { replyToId });   // target = 閘門收到的訊息，�
 | **連線監督** | 每條連結退避重連（等待與次數都有上限）；斷線時代理端點立即摘除、在途請求全部結案；`stop()` 確定性收尾（`SHUT` → 停傳輸 → 等迴圈結束） | `Supervisor` |
 | **關機先通知插件收手** | `kernel.stop()` 的第一步是關機預告：依載入順序執行插件以 `ctx.onStopping(fn)` 登記的回呼（帶著停止的原因），早於停接輸入、排空與落盤 —— 慢端點據此收手，關機不必等它的期限；單一回呼拋錯只記一行日誌。只在關機時執行，熱重載不執行 | `PluginLoader.notifyStopping`、`PluginContext.onStopping`、`Kernel.stop` |
 | **關機不丟回覆** | 排空採迴圈比對鏈尾直到靜止；端點排空後再落盤一次，插件卸載後再落盤一次（`teardown` 裡寫回的 entry）；在途訊息與統計寫入有靜止信號。關機預告之後排空照常：端點收手前寫回的回覆一樣落盤 | `EndpointsHub.drain`、`Kernel.stop`、`Gateway.whenIdle`、`UserService.whenIdle` |
-| **關機有期限與容錯** | 總期限 `stopTimeoutMs`（預設 8000；0 = 不限時）；每個步驟以剩餘期限為界，逾時記下並跳過、其餘照做；每個插件回呼與服務釋放另以 1 秒為限；落盤失敗不中斷後續，最後才拋第一個落盤錯誤；全部乾淨才 `stopped`，否則停在 `stopping` 並以 `ERR_UP70_STOP_TIMEOUT` 或該落盤錯誤拒絕；`status().guards.lastStop` 記下原因、逾時的步驟與耗時 | `Kernel.stop`、`deadline.js`、`errors.js` |
+| **關機有期限與容錯** | 總期限 `stopTimeoutMs`（預設 8000；0 = 不限時）；每個步驟以剩餘期限為界，逾時記下並跳過、其餘照做；每個插件回呼、宿主 `stopHooks` 與服務釋放另以 1 秒為限；落盤、清理與關閉錯誤不中斷後續，最後以 `AggregateError` 拒絕（`.code` 保留落盤／逾時／失敗碼，逾時附 `.details`）；全部乾淨才 `stopped`，否則停在 `stopping`；`status().guards.lastStop` 記下原因、逾時的步驟與耗時。關機最後才關閉接入層（先 `pauseIncoming`，等排空後才解除監聽，最後 `close`） | `Kernel.stop`、`deadline.js`、`errors.js` |
 | **開始失敗可重試** | 並行的 `start()` 共用同一個啟動；失敗回滾（插件卸載、已啟動的服務逆序釋放）、階段回到 `created`；正在關機時 `start()` 以 `ERR_UP70_STATE` 拒絕 | `Kernel.start`、`ServiceRegistry.startAll` |
 | **冷啟動只還原結構** | 歷史重播不派發；排除已排隊訊息；`historyFilter` 收錄判準，被閘門認領的舊內容同樣排除；機器人舊回覆標記為非人類 | `TopicDemuxer._hydrateChannel`、`Gateway`、`GateRegistry.wouldClaim`（契約見 §3.5） |
 | **活動事件靜默** | 活動 entry 不更新任何路由衍生狀態、不參與拆分；重啟重建時同樣排除 | `TopicDemuxer._appendToTopic` / `_maybeSplit` / `_rebuildDerivedState` |

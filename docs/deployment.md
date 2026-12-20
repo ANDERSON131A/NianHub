@@ -848,7 +848,7 @@ node tools/transport-drill.mjs
 
 - **重試用盡之後,核心不會自己再試。**預設退避重試 3 次(200、400、800 毫秒),第 4 次還是失敗就記「已達重試上限」;頻道維持待寫入(`dirty`),直到下一則訊息或關機再觸發 —— 用盡之後的每一次觸發只試一次,不再退避。原因排除後如果一直沒有新訊息進來,安排一次正常重啟(停止訊號)就會寫出去(§9.5 第 6 幕)。
 - **狀態檔分得出「正常收尾」與「沒收完」。**正常停機之後 `phase: stopped`、`persist.dirty: 0`;關機時還是寫不進去是 `phase: stopping` 加上沒能落盤的頻道數(宿主以結束碼 1 結束,日誌 `關機收尾失敗(<類別>)`);被強制終結則停在 `running`。後兩種在重啟之後都要以 `verify-cbox.mjs` 確認資料(§3.4 的表)。
-- **關機有期限,卡住不會讓行程永不結束。**`kernel.stop()` 的總期限是 `UP70_STOP_TIMEOUT_MS`(預設 8000 毫秒;0 = 不限時):每個步驟以剩餘期限為界,逾時的就記下並跳過、其餘收尾照做(插件照樣卸載、服務照樣釋放);每個插件回呼與服務 `dispose()` 另以 1 秒為限。全部乾淨才進 `stopped`;有逾時時階段停在 `stopping`,日誌 `收尾步驟逾時(<步驟名>,…)`,宿主以 `ERR_UP70_STOP_TIMEOUT` 收尾(結束碼 1、`關機收尾失敗(ERR_UP70_STOP_TIMEOUT)`),`guards.lastStop` 記下原因、逾時的步驟與耗時。落盤失敗不再中斷後續收尾 —— 第一個落盤錯誤在所有收尾做完之後才拋出(§9.3 `guards.lastStop`)
+- **關機有期限,卡住不會讓行程永不結束。**`kernel.stop()` 的總期限是 `UP70_STOP_TIMEOUT_MS`(預設 8000 毫秒;0 = 不限時):每個步驟以剩餘期限為界,逾時的就記下並跳過、其餘收尾照做(插件照樣卸載、服務照樣釋放);每個插件回呼與服務 `dispose()` 另以 1 秒為限。全部乾淨才進 `stopped`;有逾時時階段停在 `stopping`,日誌 `收尾步驟逾時(<步驟名>,…)`,宿主以 `ERR_UP70_STOP_TIMEOUT` 收尾(結束碼 1、`關機收尾失敗(ERR_UP70_STOP_TIMEOUT)`),`guards.lastStop` 記下原因、逾時的步驟與耗時。落盤、清理與接入層關閉失敗不再中斷後續收尾 —— 全部收尾做完之後以 `AggregateError` 拒絕,`.code` 依序取第一個落盤錯誤碼、`ERR_UP70_STOP_TIMEOUT`、否則 `ERR_UP70_STOP_FAILED`(逾時時 `.details = { steps, timeoutMs }`;§9.3 `guards.lastStop`)
 - **插件自己的狀態**在 `components.<插件 id>`。第一方傳輸插件公開每一條連結的現況(§9.3);使用者插件要不要公開、公開什麼,看它自己的說明([plugins.md](plugins.md) §6)。
 
 ### 9.2 狀態摘要怎麼拿
@@ -1024,7 +1024,7 @@ node -e "const s=JSON.parse(require('fs').readFileSync('/var/lib/up70/status.jso
 | `persist.lastErrorCode` | 最近一次失敗的類別:作業系統的錯誤碼(`ENOSPC` …),其次錯誤的類型名稱;訊息本身只在日誌裡 |
 | `persist.duplicateAppends` | `ctx.appendTopicEntry` 因 `id` 已存在而略過的次數(累計)。重送造成的略過是正常的;持續上升代表某支插件重複使用 `id` —— 之後的寫入都被略過了 |
 | `guards.strategyTimeouts` | 非同步分群策略的 `decide` 超過 `UP70_STRATEGY_TIMEOUT_MS`、退回內建規則的次數(累計)。內建策略是同步的,所以這個數字平常是 0;持續上升代表某支策略太慢或掛了 |
-| `guards.lastStop` | 最近一次關機的紀錄(還沒關過機是 `null`):`reason`(呼叫 `kernel.stop()` 的原因,例如 `SIGTERM`)、`clean`(全部步驟都在期限內完成而且落盤成功)、`timedOutSteps`(逾時的步驟名,空陣列 = 沒有逾時;名稱:先等進行中的 `start` 是 `start`,其餘見 §9.2 的收尾順序:`notifyStopping`、`adapters`、`flush`、`gateway`、`userService`、`endpoints`、`unload`、`dispose`)、`durationMs`(這次關機花的毫秒數) |
+| `guards.lastStop` | 最近一次關機的紀錄(還沒關過機是 `null`):`reason`(呼叫 `kernel.stop()` 的原因,例如 `SIGTERM`)、`clean`(全部步驟都在期限內完成而且落盤成功)、`timedOutSteps`(逾時的步驟名,空陣列 = 沒有逾時;名稱:先等進行中的 `start` 是 `start`,其餘見 §9.2 的收尾順序:`notifyStopping`、`pauseIncoming`、`quiesce`、`flush`、`gateway`、`userService`、`endpoints`、`drainExternal`、`detach`、`unload`、`dispose`、`adapters`)、`durationMs`(這次關機花的毫秒數) |
 | `components.<插件 id>` | 插件經 `ctx.provideStatus` 公開的部分([plugins.md](plugins.md) §6)。不是普通物件 → `{"invalid": true}`;超過 16 KiB → `{"oversized": true}`;取的時候拋錯 → `{"unavailable": true}` |
 | `components.transport.mode` | 第一方傳輸插件:`standby`(沒有任何傳輸設定)、`dry-run`(`UP70_DRY_RUN=1`)、`active` |
 | `components.transport.links[]` | 每條連結的現況,見下表 |

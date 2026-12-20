@@ -93,8 +93,8 @@ export class PluginLoader {
 
     // 卸載全部。capMs:teardown / onTeardown 每個回呼的期限上限(毫秒;預設不限時 ——
     // 熱重載與 setup 失敗回滾維持原樣;kernel.stop() 傳入 1 秒上限,卡住的回呼不擋其他插件與服務釋放)。
-    // 回傳逾時的回呼數
-    async unloadAll({ capMs = Infinity } = {}) {
+    // 回傳逾時的回呼數。errors:kernel.stop() 提供的收集陣列;有它時非逾時錯誤也 push 進去讓關機回報失敗
+    async unloadAll({ capMs = Infinity, errors = null } = {}) {
         let timedOut = 0;
         for (const { mod, ctx } of this.loaded.values()) {
             // 先執行插件層級 teardown 與 onTeardown 回呼(關閉 server / timer),再註銷端點
@@ -103,11 +103,12 @@ export class PluginLoader {
                     await raceDeadline(() => mod.teardown(ctx), capMs, () => new Up70Error('ERR_UP70_STOP_TIMEOUT', `插件 ${mod.id} 的 teardown 逾時`));
                 } catch (error) {
                     if (error?.code === 'ERR_UP70_STOP_TIMEOUT') { timedOut++; this.log(`[PluginLoader] teardown 逾時 ${mod.id}(${capMs}ms)`, 'error'); }
+                    else if (Array.isArray(errors)) errors.push(error);
                     else this.log(`[PluginLoader] teardown 失敗 ${mod.id}: ${error?.message ?? error}`, 'error');
                 }
             }
-            timedOut += await ctx._runTeardowns(capMs);
-            await this._release(ctx);
+            timedOut += await ctx._runTeardowns(capMs, errors);
+            await this._release(ctx, errors);
         }
         this.loaded.clear();
         this.errors = [];
@@ -132,11 +133,12 @@ export class PluginLoader {
     }
 
     // 註銷插件登記的端點與閘門(卸載、setup 失敗回滾共用):插件離開後不留半套
-    async _release(ctx) {
-        for (const id of [...ctx.registeredEndpointIds]) await this.hub.unregister(id);
+    async _release(ctx, errors = null) {
+        for (const id of [...ctx.registeredEndpointIds]) await this.hub.unregister(id, errors);
         ctx.registeredEndpointIds.length = 0;
         for (const id of [...ctx.registeredGateIds]) {
-            this.gates?.unregister(id);
+            try { this.gates?.unregister(id); }
+            catch (error) { if (Array.isArray(errors)) errors.push(error); else throw error; }
         }
         ctx.registeredGateIds.length = 0;
         // 這支插件提供著分群策略:退回建構時的策略(卸載、熱重載與 setup 失敗回滾共用)

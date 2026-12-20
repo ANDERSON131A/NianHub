@@ -110,9 +110,9 @@ export default {
     assert.deepEqual(lines(logFile), [
         'deliver',
         'stopping:first-reason',       // 最先:還沒停接輸入
-        'adapter-closed',
         'module-teardown',
-        'hook-teardown'
+        'hook-teardown',
+        'adapter-closed'               // 最後才關閉接入層(排空期間仍收得到回報)
     ], '預告先於停接輸入、排空與卸載;只通知一次,帶著第一次呼叫的原因');
 });
 

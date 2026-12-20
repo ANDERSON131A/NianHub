@@ -19,3 +19,11 @@ export {
     PLUGIN_API_VERSION, PLUGIN_CAPABILITIES, DEFAULT_PUBLIC_SERVICES
 } from './core/plugins/PluginContext.js';
 export { ANCP_VERSION } from './core/endpoints/Endpoint.js';
+// 宿主與接入層共用的核心資料形狀(ancraftbot 等以套件名稱嵌入的專案使用)
+export { default as MessageCatch } from './core/MessageCatch.js';
+export { default as PlatformEndpoint } from './core/endpoints/PlatformEndpoint.js';
+export { ACTIVITY_KIND } from './core/box/entryFields.js';
+export { atomicWrite } from './core/box/atomicWrite.js';
+export { default as ContextBoxFile } from './core/box/ContextBoxFile.js';
+export { default as EndpointsHub } from './core/endpoints/EndpointsHub.js';
+export { default as MockCliCatch } from './adapters/mock-cli/MockCliCatch.js';

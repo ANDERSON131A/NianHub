@@ -102,8 +102,9 @@ TMSG ─ TMDH + TMDT                                ← 一則內容 + 選填擴
 | **派發有期限(預設 30 秒)、佇列背壓(可選)** | `deliverTimeoutMs` 讓卡住的 `deliver` 在期限後釋放該端點的序列並記錄一次 `timedOut`:預設 30000 毫秒(0 = 不限時)—— 逾時不取消背景工作、不補送,慢於 30 秒的端點要自己調高,逾時之後要對帳;`maxQueueDepth` 讓慢端點的積壓達上限後略過並回報 —— 預設關閉 |
 | **分群策略有期限(預設 5 秒)** | 非同步的 `decide` 超過 `strategyTimeoutMs`(設定表,預設 5000 毫秒;0 = 不限時)→ 計數、記一行(頻道 id 與期限)、由內建規則當下決定這一則;遲來的決定略過。內建策略是同步的,不受影響;次數看 `kernel.status().guards.strategyTimeouts` |
 | **關機先通知插件收手** | `kernel.stop()` 的第一步是關機預告:插件以 `ctx.onStopping(fn)` 登記的回呼帶著停止的原因被呼叫,早於停接輸入、排空與落盤 —— 慢端點據此收手,關機不必等它的期限;單一回呼拋錯只記一行日誌。只在關機時執行,熱重載不執行 |
-| **關機不丟回覆** | `kernel.stop()` 等訊息管線與端點序列鏈完全靜止後再落盤 —— 關機瞬間仍在產生的端點回覆、還沒寫完的統計,一樣進容器;插件在收尾(`teardown`)時寫回的也一樣。只重寫有變動的頻道:沒有新訊息的頻道關機時不重寫 |
-| **關機有期限,卡住不會讓行程永不結束** | `kernel.stop()` 有總期限:設定表的 `stopTimeoutMs`(預設 8000 毫秒;0 = 不限時),或單次呼叫的 `stop('原因', { timeoutMs })`。每個步驟以剩餘期限為界:逾時就記下步驟、跳過,其餘收尾照做 —— 插件照樣卸載、服務照樣釋放;每個插件回呼(`teardown` / `onTeardown` / `onStopping`)與服務 `dispose()` 另以 1 秒為限,卡住的不擋其他。落盤失敗不再中斷後續收尾,全部走完才拋出第一個落盤錯誤。全部乾淨才進 `stopped`;否則階段停在 `stopping`,以 `ERR_UP70_STOP_TIMEOUT` 或該落盤錯誤拒絕;原因、逾時的步驟與耗時記在 `kernel.status().guards.lastStop` |
+| **關機不丟回覆** | `kernel.stop()` 先請接入層 `pauseIncoming()`、再跑宿主 `stopHooks.quiesce(context)`，等訊息管線與端點序列鏈完全靜止後再落盤，接著跑 `stopHooks.drainExternal(context)` 並再排空一次 —— 關機瞬間仍在產生的端點回覆、還沒寫完的統計,一樣進容器;插件在收尾(`teardown`)時寫回的也一樣。期間接入層的 `newMessage` 監聽保留到排空完成才解除,`close()` 最後才呼叫。只重寫有變動的頻道:沒有新訊息的頻道關機時不重寫 |
+| **關機有期限,卡住不會讓行程永不結束** | `kernel.stop()` 有總期限:設定表的 `stopTimeoutMs`(預設 8000 毫秒;0 = 不限時),或單次呼叫的 `stop('原因', { timeoutMs })`(亦可 `stop({ reason, deadline })` 或 `stop('原因', { deadline })`)。每個步驟以剩餘期限為界:逾時就記下步驟、跳過,其餘收尾照做 —— 插件照樣卸載、服務照樣釋放、接入層照樣關閉;每個插件回呼(`teardown` / `onTeardown` / `onStopping`)、宿主 `stopHooks` 與服務 `dispose()` 另以 1 秒為限,卡住的不擋其他。落盤、清理與關閉錯誤不再中斷後續收尾,全部走完才以 `AggregateError` 拒絕(`.code` 依序取第一個落盤錯誤碼、`ERR_UP70_STOP_TIMEOUT`、`ERR_UP70_STOP_FAILED`;逾時時 `.details = { steps, timeoutMs }`)。全部乾淨才進 `stopped`;否則階段停在 `stopping`;原因、逾時的步驟與耗時記在 `kernel.status().guards.lastStop` |
+| **宿主可前處理輸入與排空** | `createKernel({ beforeMessage })`:線上訊息在 `isBot`／閘門／歸檔之前先過 `beforeMessage(message)`,可回傳替換後的訊息或 `null` 丟棄;歷史重播不呼叫,回呼的等待計入 `gateway.whenIdle()`。`kernel.drain()` 等待所有已受理工作靜止(接入計數連續兩輪不變才停,沒有輪數上限),各步驟錯誤彙整成 `AggregateError`。`createKernel({ stopHooks: { quiesce, drainExternal } })` 取得關機鉤子,`context = { reason, deadline }`,順序見 [docs/architecture.md §3.1](docs/architecture.md);接入層可實作 `pauseIncoming()` 於關機時先停止接收新輸入 |
 | **開始失敗可以重試** | `kernel.start()` 的並行呼叫共用同一個進行中的啟動;失敗時回滾(已載入的插件卸載、已啟動的服務逆序釋放)、階段回到 `created`,再呼叫一次即可重試(仍以原始錯誤拒絕)。正在關機時呼叫 `start()` 以 `ERR_UP70_STATE` 拒絕;`stop()` 碰到進行中的啟動會先等它底定 |
 | **容器檔壞了不丟原檔** | 載入時發現容器檔有損壞或讀不到:讀得到的內容照常載入、其餘以頻道歷史重建,日誌說明哪裡讀不到(只有型別、位址與計數);寫入之前先把原檔改名保留(`〈頻道〉.cbox.damaged-〈時間戳〉`、`.unreadable-〈時間戳〉`),改名失敗就不寫 |
 | **落盤檔帶總和檢查** | 內核寫出的每個 `.cbox` 檔尾都有 CRC-32:任何一個位元組被改過都會被發現 —— 結構讀得到的照常載入並提醒「內容可能有錯」,原檔先保留再寫新的;還沒有總和檢查的舊檔照常載入,下一次落盤自動補上。`sh doctor.sh --verify` 可逐一驗證 |
@@ -149,7 +150,8 @@ kernel.attachAdapter(myAdapter);     // 任何會發出 newMessage 事件的接�
 await kernel.start();                // 依註冊序啟動服務 → 載入插件
 await kernel.gateway.forward(message);
 kernel.status();                      // 唯讀的狀態摘要:階段、計數、識別碼與時間(沒有訊息內容)—— 給宿主與監控判讀健康用
-await kernel.stop('done');           // 停接輸入 → 落盤 → 等管線(含閘門)與端點靜止 → 再落盤 → 插件 teardown → 服務逆序釋放
+await kernel.drain();                // 等所有已受理工作靜止(連續兩輪接入計數不變);錯誤彙整成 AggregateError
+await kernel.stop('done');           // 停接輸入(不含 close) → quiesce → 排空(管線／統計／端點／落盤) → drainExternal → 再排空 → 解除監聽 → 插件 teardown → 落盤 → 服務逆序釋放 → 最後 close 接入層
 ```
 
 狀態摘要的欄位、怎麼判讀「還沒就緒 / 局部故障 / 落盤失敗」,以及各項設定的取捨,見 [docs/deployment.md](docs/deployment.md) §9;插件可以經 `ctx.provideStatus` 把自己的狀態加進去(下方「寫一個插件」)。
@@ -166,8 +168,9 @@ import { createKernel, MemoryTopicStore } from './src/public.js';   // 或以相
 
 - **公開的成員**:建立核心(`createKernel`、`ServiceRegistry`)、儲存層(`FileTopicStore` / `MemoryTopicStore`)、
   內建的分群策略與工具箱(`DefaultRoutingStrategy`、`ROUTING_KIT` …)、傳輸層的協議函式庫(與 `ctx.transport` 同一份)、
-  `createLogger`、`SettingsError`、`Up70Error` 與版本常數。名單以外的路徑(`up70/src/…`)封裝在套件裡;
-  終端機入口 `index.js` 是執行檔,不是模組
+  `createLogger`、`SettingsError`、`Up70Error` 與版本常數;另有宿主與接入層共用的資料形狀:
+  `MessageCatch`、`PlatformEndpoint`、`ACTIVITY_KIND`、`atomicWrite`、`ContextBoxFile`、`EndpointsHub`、`MockCliCatch`。
+  名單以外的路徑(`up70/src/…`)封裝在套件裡;終端機入口 `index.js` 是執行檔,不是模組
 - **TypeScript**:`types/index.d.ts` 是公開介面的型別宣告(手寫、零依賴):`KernelOptions`、`Kernel`、`Plugin` / `PluginContext`、
   `EndpointSpec`、`GatePeek`、`StandardMessage`、`Entry`、`TopicStore`、`RoutingStrategy` …… 以 `interface` 定義,匯入就帶得到型別
 - **兩道把關**:成員的**名稱**由 `node tools/gen-docs.mjs --check` 與程式雙向核對(少一個或多一個都不同步);
@@ -177,6 +180,8 @@ import { createKernel, MemoryTopicStore } from './src/public.js';   // 或以相
 八個預設服務裡,`logger` / `store` / `hub` / `userService` / `gates` / `gateway` / `plugins` 各有同名選項可以替換,
 `demuxer` 由 `gateway` 建立並持有(以 `demuxerOptions` 調整,或隨 `gateway` 一起替換);`createKernel({ services })` 另能覆寫或追加任何服務;
 `createKernel({ dataDir })` 讓同行程的多顆內核各自擁有獨立的資料目錄。
+
+宿主契約(可選):`createKernel({ beforeMessage })` 是線上訊息的前處理回呼 `(message) => message | null`,先於 `isBot`、閘門、歸檔執行,回 `null` 丟棄該則;歷史重播不呼叫。`createKernel({ stopHooks })` 接受 `{ quiesce(context), drainExternal(context) }`,在 `kernel.stop()` 的固定位置被呼叫(`context = { reason, deadline }`);接入層可提供 `pauseIncoming()` 在關機時立即停止接收新輸入,`close()` 會保留到所有排空與卸載之後才呼叫。`kernel.drain()` 可單獨等待所有已受理工作靜止。
 
 分群與邊界的可調項(`createKernel({ demuxerOptions })`):`joinThreshold`(預設 0 = 重疊即歸屬)、
 `spawnThreshold`(0.1)、`coverageWindow`(長訊息的覆蓋率窗口,預設 24 詞;0 = 關閉)、

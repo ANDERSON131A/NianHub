@@ -41,8 +41,12 @@ export default class Gateway {
      * @param {GateRegistry} [opts.gates]           閘門登記表(歸檔前的詢問);未提供則自建
      * @param {object}      [opts.logger]           日誌器(與內核共用等級與輸出串流);分群器與自建的使用者統計
      *                                              各從這裡分出子日誌器。單獨建構時用預設日誌器
+     * @param {Function}    [opts.beforeMessage]    線上訊息在 isBot／閘門／歸檔之前的可選前處理:
+     *                                              (message) => message | null;回 null 表示丟棄。歷史重播不呼叫
      */
-    constructor({ hub = null, historyProvider = null, botId = 'ancraftbot', demuxerOptions = {}, userService = null, store = undefined, dataDir = undefined, gates = null, logger = null } = {}) {
+    constructor({ hub = null, historyProvider = null, botId = 'ancraftbot', demuxerOptions = {}, userService = null, store = undefined, dataDir = undefined, gates = null, logger = null, beforeMessage = null } = {}) {
+        this.beforeMessage = typeof beforeMessage === 'function' ? beforeMessage : null;
+        this.workCount = 0;
         this.hub = hub ?? new EndpointsHub();
         this.gates = gates ?? new GateRegistry();
         this.logger = logger ?? fallbackLogger('gateway');
@@ -83,7 +87,9 @@ export default class Gateway {
     // 進入訊息(回傳 promise:閘門、歸檔與統計更新皆在統一錯誤邊界內完成)
     // 在途的處理記入 _inflight:關機流程以 whenIdle() 等待「閘門 + 歸檔 + 統計寫入」一併收尾
     async forward(message) {
-        const run = this._process(message);
+        this.workCount++;
+        // 先登記在途 promise 再執行使用者程式:同步重入時 whenIdle() 看不到缺口
+        const run = Promise.resolve().then(() => this._process(message));
         this._inflight.add(run);
         try {
             await run;
@@ -98,13 +104,17 @@ export default class Gateway {
         for (;;) {
             const pending = [...this._inflight];
             if (pending.length === 0) return;
-            await Promise.all(pending);
+            await Promise.allSettled(pending);
         }
     }
 
     // 逐則訊息的追蹤行一律 debug(預設不印,UP70_LOG_LEVEL=debug 才看得到),而且只有頻道 id 與長度:
     // 作者名、頻道名與內容都不進日誌 —— 日誌是診斷用的,不是訊息的副本
     async _process(message) {
+        if (this.beforeMessage) {
+            message = await this.beforeMessage(message);
+            if (message === null) return;
+        }
         const channelId = message.channel.id;
         this.logger.debug(`收到訊息 | 頻道: ${channelId}`);
         if (message.author.isBot) {

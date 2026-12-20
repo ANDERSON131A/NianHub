@@ -30,7 +30,9 @@ const PUBLIC_EXPORTS = [
     'AncpSession', 'DEFAULT_HEARTBEAT_MS', 'DEFAULT_ACK_TIMEOUT_MS', 'HANDSHAKE_TIMEOUT_MS',
     'MAX_PENDING', 'LEASE_FACTOR', 'CLOSE_GRACE_MS', 'StandardMessage', 'TRANSPORT_API',
     'createLogger', 'LOG_LEVELS', 'SettingsError', 'Up70Error',
-    'PLUGIN_API_VERSION', 'PLUGIN_CAPABILITIES', 'DEFAULT_PUBLIC_SERVICES', 'ANCP_VERSION', 'VERSIONS'
+    'PLUGIN_API_VERSION', 'PLUGIN_CAPABILITIES', 'DEFAULT_PUBLIC_SERVICES', 'ANCP_VERSION', 'VERSIONS',
+    // 宿主與接入層共用的核心資料形狀
+    'MessageCatch', 'PlatformEndpoint', 'ACTIVITY_KIND', 'atomicWrite', 'ContextBoxFile', 'EndpointsHub', 'MockCliCatch'
 ];
 
 test('公開入口:釘住每一個匯出,而且每一個都有值(轉匯出寫錯名字會是 undefined)', () => {
@@ -48,7 +50,8 @@ test('createKernel 認得的選項:核心選項 + 設定表上屬於核心的選
     for (const option of KERNEL_OPTIONS) {
         assert.ok(kernelRows.includes(option)
             || ['config', 'logger', 'logStream', 'logPrefix', 'store', 'hub', 'userService', 'gates', 'gateway', 'plugins',
-                'services', 'publicServices', 'onEndpointError', 'onGateError', 'historyProvider', 'botId', 'pluginsDirs', 'demuxerOptions'].includes(option),
+                'services', 'publicServices', 'onEndpointError', 'onGateError', 'historyProvider', 'botId', 'pluginsDirs', 'demuxerOptions',
+                'beforeMessage', 'stopHooks'].includes(option),
             `KERNEL_OPTIONS 列了設定表以外的 ${option}:請在這裡補上它的身分`);
     }
     assert.equal(new Set(KERNEL_OPTIONS).size, KERNEL_OPTIONS.length, '選項不重複');

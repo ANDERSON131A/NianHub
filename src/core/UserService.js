@@ -14,6 +14,8 @@ export default class UserService {
         this.userData = { users: {} };
         this._saveChain = Promise.resolve();     // 統計寫入序列鏈:併發更新依序原子落盤
         this._busy = 0;                          // 在途的統計更新數(whenIdle 的靜止依據)
+        this.workCount = 0;                      // 受理的工作總數(admission counter,關機 drain 用)
+        this._saveError = null;                  // 最近一次落盤失敗;whenIdle 時重拋讓關機失敗可見
         // 啟動載入就緒信號:任何寫入先等待初次載入完成,避免新記錄被遲到的載入結果覆蓋
         this.ready = this.loadUserData().then(data => {
             this.userData = data;
@@ -39,14 +41,17 @@ export default class UserService {
 
     // 异步保存用户数据(排隊序列 + 原子替換:每次落盤都序列化最新記憶體快照)
     saveUserData() {
+        this.workCount++;
         const next = this._saveChain.then(async () => {
             await atomicWrite(
                 this.dataPath,
                 JSON.stringify(this.userData, null, 2),
                 { encoding: 'utf8' }
             );
+            this._saveError = null;
         }).catch(err => {
-            this.logger.error('儲存使用者統計失敗', err);
+            this._saveError = err;
+            this.logger.error('儲存使用者統計失敗');
         });
         this._saveChain = next;
         return next;
@@ -54,6 +59,7 @@ export default class UserService {
 
     // 异步更新用户记录
     async updateUserRecord(message) {
+        this.workCount++;
         this._busy++;
         try {
             await this.ready;
@@ -94,6 +100,7 @@ export default class UserService {
             await new Promise(resolve => setImmediate(resolve));
         } while (this._busy > 0);
         await this._saveChain;
+        if (this._saveError) throw this._saveError;
     }
 
     // 获取用户数据

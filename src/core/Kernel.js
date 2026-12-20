@@ -32,6 +32,7 @@ const BASE_OPTIONS = Object.freeze([
     'services', 'publicServices',                                   // 額外的服務、插件看得到的服務白名單
     'onEndpointError', 'onGateError',                               // 錯誤的觀察者
     'historyProvider', 'botId', 'pluginsDirs',                      // 接入層與插件目錄
+    'beforeMessage', 'stopHooks',                                   // 宿主線上輸入前處理與關機鉤子(ancraftbot 宿主契約)
     'demuxerOptions'                                                // 分群與持久化的參數
 ]);
 export const KERNEL_OPTIONS = Object.freeze([...new Set([
@@ -85,11 +86,12 @@ export class ServiceRegistry {
 
     // 逆序(LIFO)釋放服務資源,單一服務釋放失敗不影響其餘服務收尾。
     // capMs:每個 dispose 的期限上限(毫秒;預設不限時 —— kernel.stop() 傳入 1 秒上限)。回傳逾時的服務數
-    async disposeAll(logger = null, { capMs = Infinity } = {}) {
-        return this._dispose([...this._entries.entries()].reverse(), logger, capMs);
+    // errors:kernel.stop() 提供的收集陣列;有它時非逾時錯誤也 push 進去讓關機回報失敗
+    async disposeAll(logger = null, { capMs = Infinity, errors = null } = {}) {
+        return this._dispose([...this._entries.entries()].reverse(), logger, capMs, errors);
     }
 
-    async _dispose(entries, logger, capMs) {
+    async _dispose(entries, logger, capMs, errors = null) {
         let timedOut = 0;
         for (const [name, { dispose, instance }] of entries) {
             if (typeof dispose !== 'function') continue;
@@ -97,6 +99,7 @@ export class ServiceRegistry {
                 await raceDeadline(() => dispose(instance), capMs, () => new Up70Error('ERR_UP70_STOP_TIMEOUT', `服務 "${name}" 釋放逾時`));
             } catch (error) {
                 if (error?.code === 'ERR_UP70_STOP_TIMEOUT') { timedOut++; logger?.error(`服務 "${name}" 釋放逾時(${capMs}ms)`); }
+                else if (Array.isArray(errors)) errors.push(error);
                 else logger?.error(`服務 "${name}" 釋放失敗`, error);
             }
         }
@@ -170,7 +173,8 @@ export function createKernel(options = {}) {
         store,
         dataDir,
         gates,
-        logger: logger.child('gateway')
+        logger: logger.child('gateway'),
+        beforeMessage: options.beforeMessage ?? null
     });
     // Gateway 沒有需要釋放的資源(沒有計時器、沒有監聽器):在途訊息由 stop() 的 whenIdle() 等待
     services.register('gateway', gateway);
@@ -215,6 +219,7 @@ export function createKernel(options = {}) {
         }
     }
 
+    const stopHooks = options.stopHooks && typeof options.stopHooks === 'object' ? options.stopHooks : null;
     const adapters = [];
     let started = false;
     let startPromise = null;                // 進行中的啟動(並行的 start() 呼叫共用同一個)
@@ -222,6 +227,7 @@ export function createKernel(options = {}) {
     let phase = 'created';                  // created → starting → running → stopping → stopped
     let runningSince = null;
     let lastStop = null;                    // 最近一次關機的紀錄:原因、是否乾淨、逾時的步驟、耗時(status().guards.lastStop)
+    let received = 0;                       // 經接入層收到的訊息總數(admission counter,關機 drain 用)
 
     // 唯讀的狀態摘要(部署端判讀健康用;手冊「健康狀態」一章):階段、計數、識別碼與時間 ——
     // 沒有訊息內容、作者、頻道名,也沒有錯誤訊息本身(那些只在日誌裡)。
@@ -267,13 +273,17 @@ export function createKernel(options = {}) {
 
     // 掛載平台接入層(任何實作 MessageCatch 事件契約的物件皆可掛載)
     function attachAdapter(adapter) {
+        if (phase === 'stopping' || phase === 'stopped') {
+            throw new Up70Error('ERR_UP70_STATE', '核心已關機或正在關機,不能再掛載接入層');
+        }
         if (!adapter) throw new Error('attachAdapter: 需要有效的 adapter 實例');
         if (typeof adapter.registerTo === 'function') {
             adapter.registerTo(hub);
         }
         const onMessage = (message) => {
-            gateway.forward(message).catch(error => {
-                logger.error(`訊息轉發異常(${error?.code ?? error?.name ?? 'Error'})`, error);
+            received++;
+            gateway.forward(message).catch(() => {
+                logger.error('訊息轉發異常');
             });
         };
         if (typeof adapter.on === 'function') {
@@ -293,8 +303,8 @@ export function createKernel(options = {}) {
     // 失敗時回滾(卸載已載入的插件、已啟動的服務逆序釋放)、階段回到 created,可以重試 ——
     // 仍以原始錯誤拒絕(結束碼與日誌不變)。正在關機時不能啟動(ERR_UP70_STATE)
     function start() {
-        if (phase === 'stopping') {
-            return Promise.reject(new Up70Error('ERR_UP70_STATE', '核心正在關機,不能啟動'));
+        if (phase === 'stopping' || phase === 'stopped') {
+            return Promise.reject(new Up70Error('ERR_UP70_STATE', phase === 'stopping' ? '核心正在關機,不能啟動' : '核心已關機,不能重新啟動'));
         }
         if (startPromise) return startPromise;
         if (started) return Promise.resolve({ plugins: plugins.list() });
@@ -327,33 +337,65 @@ export function createKernel(options = {}) {
         return startPromise;
     }
 
-    // 確定性關機(防重入)。順序即依賴順序:
-    //   通知插件收手 → 停接輸入 → 在途分類落檔 → 訊息管線靜止(閘門、forward 與統計寫入)
-    //   → 端點序列鏈靜止 → 排空期間寫回的 entry 落盤 → 卸載插件 → 卸載期間寫回的 entry 落盤 → 逆序釋放服務
-    // 最後一次落盤排在端點排空之後:端點的回覆是在排空期間才寫進話題的,
-    // 先落盤再排空會讓關機瞬間的回覆只停在記憶體裡(防抖計時器被 exit 截斷)。
-    // 兩次 flushAll 都只寫有變動的頻道(分群器的髒追蹤):第二次只在排空期間有端點寫回時才寫。
-    // 卸載插件之後再落盤一次:插件在 teardown / onTeardown 裡寫回的 entry 也只排在防抖計時器上
-    // 關機預告(第一步):先通知插件收手(ctx.onStopping),再停接輸入、排空與落盤 —— 慢端點不必等到期限
-    //
+    async function attempt(errors, task) {
+        try { await task(); }
+        catch (error) {
+            if (error instanceof AggregateError && Array.isArray(error.errors) && error.errors.length) errors.push(...error.errors);
+            else errors.push(error);
+        }
+    }
+
+    // Count admissions, not pending depth: a result can enter and finish
+    // entirely between snapshots. Drain-induced flushes do not count.
+    function counts() {
+        return [received, gateway.workCount ?? 0, userService.workCount ?? 0, hub.workCount ?? 0, demuxer.workCount ?? 0];
+    }
+
+    // 等待所有已受理工作靜止:連續兩輪 admission counter 不變才算靜止;各步驟錯誤彙整後一次回報
+    async function drain() {
+        const errors = [];
+        let stable = 0;
+        while (stable < 2) {
+            const before = counts();
+            await attempt(errors, () => demuxer.flushAll());
+            await attempt(errors, () => gateway.whenIdle?.());
+            await attempt(errors, () => userService.whenIdle?.());
+            await attempt(errors, () => hub.drain());
+            await attempt(errors, () => demuxer.flushAll());
+            stable = counts().every((n, i) => n === before[i]) ? stable + 1 : 0;
+        }
+        if (errors.length) throw new AggregateError(errors, 'Kernel drain failed');
+    }
+
+    // 確定性關機(防重入)。順序依賴次序:
+    //   通知插件收手 → 停接輸入(pauseIncoming) → stopHooks.quiesce → 排空管線與端點 → stopHooks.drainExternal
+    //   → 再排空 → 解除監聽 → 卸載插件 → 落盤 → 逆序釋放服務 → 最後關閉接入層
     // 期限:總期限 = options.timeoutMs ?? 設定表的 stopTimeoutMs(毫秒;0 = 不限時)。每個步驟以剩餘期限為界 ——
     // 逾時就記下步驟名、跳過,走完其餘收尾;每個插件回呼與服務釋放另以 1 秒為限(CALLBACK_CAP_MS)。
-    // 落盤失敗不再中斷後續收尾:全部走完之後才拋出第一個落盤錯誤(結束碼 1 不變)。
-    // 全部乾淨才進 stopped;否則階段停在 stopping,以 ERR_UP70_STOP_TIMEOUT 或該落盤錯誤拒絕。
-    // 關機時碰到進行中的啟動:先等它底定(成功 → 照常收尾;失敗 → 回滾已完成,直接收掉階段)
+    // 落盤失敗與清理錯誤不中斷後續收尾:全部走完後以 AggregateError 拒絕(保留 code/details)。
+    // 全部乾淨才進 stopped;否則階段停在 stopping。關機時碰到進行中的啟動:先等它底定。
     function stop(reason = 'stop', options = {}) {
         if (stopPromise) return stopPromise;
-        const timeoutMs = options?.timeoutMs;
+        const given = typeof reason === 'object' && reason !== null ? reason : null;
+        const reasonText = String(given ? (given.reason ?? 'stop') : reason);
+        const optionBox = { ...(options && typeof options === 'object' ? options : {}) };
+        if (given) {
+            if (given.deadline !== undefined) optionBox.deadline = given.deadline;
+            if (given.timeoutMs !== undefined) optionBox.timeoutMs = given.timeoutMs;
+        }
+        const timeoutMs = optionBox.timeoutMs;
         if (timeoutMs !== undefined && !(typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs >= 0)) {
             return Promise.reject(new TypeError('stop: timeoutMs 必須是 0 以上的數字'));
         }
         const budget = timeoutMs ?? settings.values.stopTimeoutMs;
         const began = Date.now();
+        const context = { reason: reasonText, deadline: optionBox.deadline !== undefined ? optionBox.deadline : (budget > 0 ? began + budget : null) };
         phase = 'stopping';
         runningSince = null;
-        stopPromise = (async () => {
+        stopPromise = Promise.resolve().then(async () => {
             const deadline = startDeadline(budget);
             const timedOutSteps = [];
+            const errors = [];
             let persistError = null;
             const addTimedOut = name => { if (!timedOutSteps.includes(name)) timedOutSteps.push(name); };
             const capForCallback = () => {
@@ -376,14 +418,18 @@ export function createKernel(options = {}) {
                     return error;
                 }
             };
+            const collect = error => { if (error) errors.push(error); };
             const flushStep = async name => {
                 const error = await bounded(name, () => demuxer.flushAll(deadline.remaining()));
                 if (error) {
                     if (error?.code === 'ERR_UP70_PERSIST_TIMEOUT') addTimedOut(name);
-                    else if (!persistError) persistError = error;
+                    else {
+                        if (!persistError) persistError = error;
+                        errors.push(error);
+                    }
                 }
             };
-            logger.debug(`開始收尾(${reason})`);
+            logger.debug(`開始收尾(${reasonText})`);
             if (startPromise) {
                 let outcome = 'ok';
                 try {
@@ -398,44 +444,65 @@ export function createKernel(options = {}) {
                     // 啟動失敗:它的回滾已經卸載插件、釋放服務;這裡只把階段收掉
                     started = false;
                     phase = 'stopped';
-                    lastStop = { reason: String(reason), clean: true, timedOutSteps: [], durationMs: Date.now() - began };
+                    lastStop = { reason: reasonText, clean: true, timedOutSteps: [], durationMs: Date.now() - began };
                     return;
                 }
             }
-            { const error = await bounded('notifyStopping', () => plugins.notifyStopping?.(reason, { capMs: capForCallback() }));
+            { const error = await bounded('notifyStopping', () => plugins.notifyStopping?.(reasonText, { capMs: capForCallback() }));
               if (error) logger.error('關機預告異常', error); }
+
+            const closing = adapters.splice(0);
+            const unique = [...new Set(closing.map(record => record.adapter))];
+            for (const adapter of unique) collect(await bounded('pauseIncoming', () => adapter.pauseIncoming?.()));
+            collect(await bounded('quiesce', () => stopHooks?.quiesce?.(context)));
+
+            const drainPipeline = async () => {
+                await flushStep('flush');
+                collect(await bounded('gateway', () => gateway.whenIdle?.()));
+                collect(await bounded('userService', () => userService.whenIdle?.()));
+                collect(await bounded('endpoints', () => hub.drain()));
+                await flushStep('flush');
+            };
+            await drainPipeline();
+            if (typeof stopHooks?.drainExternal === 'function') {
+                collect(await bounded('drainExternal', () => stopHooks.drainExternal(context)));
+                await drainPipeline();
+            }
+
+            // 兩個 drain 都完成後才解除監聽:排空期間 adapter 仍能送出 late report
+            for (const { adapter, onMessage } of closing) {
+                await bounded('detach', () => {
+                    adapter.off?.('newMessage', onMessage);
+                    adapter.removeListener?.('newMessage', onMessage);
+                });
+            }
+            { const error = await bounded('unload', () => plugins.unloadAll({ capMs: capForCallback(), errors })); if (error) errors.push(error); }
+            await flushStep('flush');
+            { const error = await bounded('dispose', () => services.disposeAll(logger, { capMs: capForCallback(), errors })); if (error) errors.push(error); }
             {
-                const closing = adapters.splice(0);
-                const error = await bounded('adapters', async () => {
-                    for (const { adapter, onMessage } of closing) {
-                        adapter.off?.('newMessage', onMessage);
-                        adapter.removeListener?.('newMessage', onMessage);
+                await bounded('adapters', async () => {
+                    for (const adapter of unique) {
                         try {
                             if (typeof adapter.close === 'function') await adapter.close();
                             else adapter.rl?.close?.();
-                        } catch (closeError) {
-                            logger.error('接入層關閉異常', closeError);
-                        }
+                        } catch (closeError) { errors.push(closeError); }
                     }
                 });
-                if (error) logger.error('接入層關閉異常', error);
             }
-            await flushStep('flush');
-            { const error = await bounded('gateway', () => gateway.whenIdle?.()); if (error) logger.error('等待訊息管線靜止異常', error); }
-            { const error = await bounded('userService', () => userService.whenIdle?.()); if (error) logger.error('等待統計寫入靜止異常', error); }
-            { const error = await bounded('endpoints', () => hub.drain()); if (error) logger.error('等待端點排空異常', error); }
-            await flushStep('flush');
-            { const error = await bounded('unload', () => plugins.unloadAll({ capMs: capForCallback() })); if (error) logger.error('卸載插件異常', error); }
-            await flushStep('flush');
-            { const error = await bounded('dispose', () => services.disposeAll(logger, { capMs: capForCallback() })); if (error) logger.error('釋放服務異常', error); }
 
             started = false;
-            const clean = timedOutSteps.length === 0 && persistError === null;
-            lastStop = { reason: String(reason), clean, timedOutSteps: [...timedOutSteps], durationMs: Date.now() - began };
+            const clean = timedOutSteps.length === 0 && errors.length === 0 && persistError === null;
+            lastStop = { reason: reasonText, clean, timedOutSteps: [...timedOutSteps], durationMs: Date.now() - began };
             if (clean) { phase = 'stopped'; return; }
-            if (persistError) throw persistError;
-            throw new Up70Error('ERR_UP70_STOP_TIMEOUT', `關機收尾逾時:${timedOutSteps.join(', ')}`, { steps: [...timedOutSteps], timeoutMs: budget });
-        })();
+            const all = [...errors];
+            if (timedOutSteps.length > 0) {
+                all.push(new Up70Error('ERR_UP70_STOP_TIMEOUT', `關機收尾逾時:${timedOutSteps.join(', ')}`, { steps: [...timedOutSteps], timeoutMs: budget }));
+            }
+            const failure = new AggregateError(all, `關機收尾失敗:${timedOutSteps.length > 0 ? timedOutSteps.join(', ') : `${all.length} 項`}`);
+            failure.code = persistError?.code ?? (timedOutSteps.length > 0 ? 'ERR_UP70_STOP_TIMEOUT' : 'ERR_UP70_STOP_FAILED');
+            if (timedOutSteps.length > 0) failure.details = Object.freeze({ steps: [...timedOutSteps], timeoutMs: budget });
+            throw failure;
+        });
         return stopPromise;
     }
 
@@ -454,6 +521,7 @@ export function createKernel(options = {}) {
         status,                      // 唯讀的狀態摘要(階段、計數、識別碼;給部署端判讀健康用)
         attachAdapter,
         start,
+        drain,
         stop
     };
 }

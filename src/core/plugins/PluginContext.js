@@ -153,14 +153,16 @@ export class PluginContext {
 
     // 內部使用:依 LIFO 順序執行所有清理函式,單一清理失敗紀錄後繼續執行其餘項目。
     // capMs 是每個回呼的期限上限(毫秒;Infinity = 不限時 —— 熱重載與 setup 失敗回滾維持原樣;
-    // kernel.stop() 傳入 1 秒上限,卡住的回呼不擋其他插件與後續收尾)。回傳逾時的回呼數
-    async _runTeardowns(capMs = Infinity) {
+    // kernel.stop() 傳入 1 秒上限,卡住的回呼不擋其他插件與後續收尾)。回傳逾時的回呼數。
+    // cleanupErrors:kernel.stop() 提供的收集陣列;有它時非逾時錯誤也 push 進去讓關機回報失敗
+    async _runTeardowns(capMs = Infinity, cleanupErrors = null) {
         const list = this._teardowns.splice(0).reverse();
         let timedOut = 0;
         for (const fn of list) {
             try { await raceDeadline(() => fn(), capMs, () => new Up70Error('ERR_UP70_STOP_TIMEOUT', 'teardown 逾時')); }
             catch (error) {
                 if (error?.code === 'ERR_UP70_STOP_TIMEOUT') { timedOut++; this.log(`teardown 逾時(${capMs}ms)`, 'error'); }
+                else if (Array.isArray(cleanupErrors)) cleanupErrors.push(error);
                 else this.log(`teardown 執行失敗: ${error?.message ?? error}`, 'error');
             }
         }
@@ -169,13 +171,14 @@ export class PluginContext {
 
     // 內部使用:關機預告只通知一次 —— 依登記順序執行所有回呼(帶著停止的原因),
     // 單一回呼失敗紀錄後繼續執行其餘項目。capMs 同 _runTeardowns;回傳逾時的回呼數
-    async _runStoppings(reason, capMs = Infinity) {
+    async _runStoppings(reason, capMs = Infinity, cleanupErrors = null) {
         const list = this._stoppings.splice(0);
         let timedOut = 0;
         for (const fn of list) {
             try { await raceDeadline(() => fn(reason), capMs, () => new Up70Error('ERR_UP70_STOP_TIMEOUT', '關機預告逾時')); }
             catch (error) {
                 if (error?.code === 'ERR_UP70_STOP_TIMEOUT') { timedOut++; this.log(`關機預告逾時(${capMs}ms)`, 'error'); }
+                else if (Array.isArray(cleanupErrors)) cleanupErrors.push(error);
                 else this.log(`關機預告執行失敗: ${error?.message ?? error}`, 'error');
             }
         }

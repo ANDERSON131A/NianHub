@@ -35,6 +35,7 @@ export default class EndpointsHub {
         this.errorCount = 0;            // 派發錯誤的總次數(觀測用;上面的 Ring 只留最近 50 筆)
         this.onError = onError;
         this.deliveredCount = 0;
+        this.workCount = 0;             // 受理的派發總數(admission counter,關機 drain 用)
         this.droppedCount = 0;          // 觸發背壓被略過的派發數(觀測用)
         this.timedOutCount = 0;         // 單次 deliver 逾時次數(觀測用)
         this.breakerLimit = breakerLimit;
@@ -57,13 +58,17 @@ export default class EndpointsHub {
         return endpoint;
     }
 
-    async unregister(id) {
+    async unregister(id, cleanupErrors = null) {
         const ep = this.endpoints.get(id);
         if (!ep) return false;
         this.endpoints.delete(id);
         this.chains.delete(id);
         this._pending.delete(id);
-        try { await ep.dispose?.(); } catch (error) { this._record(id, error); }
+        try { await ep.dispose?.(); }
+        catch (error) {
+            if (Array.isArray(cleanupErrors)) cleanupErrors.push(error);
+            else this._record(id, error);
+        }
         return true;
     }
 
@@ -153,6 +158,7 @@ export default class EndpointsHub {
             return false;
         }
         this._pending.set(endpoint.id, depth + 1);
+        this.workCount++;
         const prev = this.chains.get(endpoint.id) ?? Promise.resolve();
         const next = prev.then(async () => {
             try {

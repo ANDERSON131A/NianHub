@@ -784,6 +784,8 @@ export interface Adapter {
     off?(event: 'newMessage', listener: (message: StandardMessage) => void): unknown;
     removeListener?(event: 'newMessage', listener: (message: StandardMessage) => void): unknown;
     registerTo?(hub: unknown): void;
+    /** 關機第一步:停止接受新的入向訊息(可選;核心在 drain 前呼叫) */
+    pauseIncoming?(): void | Promise<void>;
     close?(): void | Promise<void>;
     rl?: { close?(): void } | null;
 }
@@ -795,8 +797,9 @@ export interface ServiceRegistry {
     has(name: string): boolean;
     list(): string[];
     startAll(logger?: Logger | null): Promise<void>;
-    /** 逆序釋放;capMs = 每個 dispose 的期限上限(毫秒;預設不限時);回傳逾時的服務數 */
-    disposeAll(logger?: Logger | null, options?: { capMs?: number }): Promise<number>;
+    /** 逆序釋放;capMs = 每個 dispose 的期限上限(毫秒;預設不限時);回傳逾時的服務數
+     * errors:收集非逾時錯誤的陣列(kernel.stop() 用) */
+    disposeAll(logger?: Logger | null, options?: { capMs?: number; errors?: unknown[] | null }): Promise<number>;
 }
 
 /** 類別本身:new 得到一個 ServiceRegistry */
@@ -805,7 +808,8 @@ export declare const ServiceRegistry: new () => ServiceRegistry;
 /** 端點匯流排(可替換的預設服務) */
 export interface EndpointsHubLike {
     register(endpoint: { id: string; kind: string; activities?: boolean; direct?: boolean; deliver(channelId: string, topicId: string | null, entries: Entry[]): void | Promise<void>; dispose?(): void | Promise<void> }): unknown;
-    unregister(id: string): Promise<unknown>;
+    /** 介面帶 cleanupErrors 時 dispose 失敗 push 進去,否則記在 errors ring */
+    unregister(id: string, cleanupErrors?: unknown[] | null): Promise<unknown>;
     unregisterAll(): Promise<unknown>;
     list(): unknown[];
     status(): HubStatus;
@@ -845,8 +849,9 @@ export interface PluginLoaderLike {
     reload(): Promise<PluginInfo[]>;
     /** capMs = 每個回呼的期限上限(毫秒;預設不限時);回傳逾時的回呼數 */
     notifyStopping(reason?: string, options?: { capMs?: number }): Promise<number>;
-    /** capMs = 每個回呼的期限上限(毫秒;預設不限時);回傳逾時的回呼數 */
-    unloadAll(options?: { capMs?: number }): Promise<number>;
+    /** capMs = 每個回呼的期限上限(毫秒;預設不限時);回傳逾時的回呼數
+     * errors:收集非逾時錯誤的陣列(kernel.stop() 用) */
+    unloadAll(options?: { capMs?: number; errors?: unknown[] | null }): Promise<number>;
     list(): PluginInfo[];
     statusProviders(): Array<[string, () => unknown]>;
 }
@@ -883,8 +888,10 @@ export interface Kernel {
     /** 掛載接入層;回傳卸下的函式 */
     attachAdapter(adapter: Adapter): () => void;
     start(): Promise<{ plugins: PluginInfo[] }>;
-    /** 確定性關機(總期限 options.timeoutMs ?? stopTimeoutMs;0 = 不限時):停接輸入 → 落盤 → 等管線與端點靜止 → 再落盤 → 插件 teardown → 服務逆序釋放。
-     * 逾時的步驟記下並跳過、其餘照做;全部乾淨才進 stopped,否則停在 stopping 並以 ERR_UP70_STOP_TIMEOUT 或第一個落盤錯誤拒絕 */
+    /** 等待所有已受理工作靜止:連續兩輪 admission counter 不變;各步驟錯誤彙整為 AggregateError */
+    drain(): Promise<void>;
+    /** 確定性關機(總期限 options.timeoutMs ?? stopTimeoutMs;0 = 不限時):通知插件 → 停接輸入 → stopHooks.quiesce → 排空 → stopHooks.drainExternal → 排空 → 解除監聽 → 插件 teardown → 落盤 → 服務逆序釋放 → 關閉接入層。
+     * 逾時的步驟記下並跳過、其餘照做;全部乾淨才進 stopped,否則停在 stopping 並以帶 code 的 AggregateError 拒絕 */
     stop(reason?: string, options?: StopOptions): Promise<void>;
 }
 
@@ -892,6 +899,20 @@ export interface Kernel {
 export interface StopOptions {
     /** 這次關機的總期限(毫秒;0 = 不限時);沒給時用設定表的 stopTimeoutMs */
     timeoutMs?: number;
+    /** 呼叫端已有的絕對 deadline(毫秒 epoch);提供時傳給 stopHooks 的 context */
+    deadline?: number;
+}
+
+/** stopHooks 的 context */
+export interface StopContext {
+    reason: string;
+    deadline: number | null;
+}
+
+/** createKernel({ stopHooks }) 的關機鉤子:宿主可在停接輸入後與排空管線後插自己的收尾 */
+export interface StopHooks {
+    quiesce?(context: StopContext): void | Promise<void>;
+    drainExternal?(context: StopContext): void | Promise<void>;
 }
 
 /** demuxerOptions:分群與持久化的參數(設定表的 demuxer 選項,加上策略與觀察者) */
@@ -950,6 +971,10 @@ export interface KernelOptions {
     botId?: string;
     pluginsDirs?: string | string[];
     demuxerOptions?: DemuxerOptions;
+    /** 線上訊息在 isBot／閘門／歸檔之前的前處理:(message) => message | null;回 null 丟棄;歷史重播不呼叫 */
+    beforeMessage?: ((message: StandardMessage) => StandardMessage | null | Promise<StandardMessage | null>) | null;
+    /** 宿主關機鉤子:停接輸入後 quiesce、排空管線後 drainExternal */
+    stopHooks?: StopHooks | null;
     logLevel?: LogLevel;
     dataDir?: string;
     firstPartyDir?: string;
@@ -970,3 +995,44 @@ export declare const DEMUXER_OPTIONS_FREE: readonly string[];
 export declare function createKernel(options?: KernelOptions): Kernel;
 
 export default createKernel;
+
+// ── 宿主與接入層共用的資料形狀(以套件名稱匯入的專案使用)────────────────
+/** 平台接入層基底類別(事件契約:newMessage / close) */
+export declare class MessageCatch {
+    constructor(options?: any);
+    registerTo?(hub: unknown): void;
+    close?(): void | Promise<void>;
+    on(event: string, listener: (...args: any[]) => void): unknown;
+    off?(event: string, listener: (...args: any[]) => void): unknown;
+    removeListener?(event: string, listener: (...args: any[]) => void): unknown;
+}
+
+/** 平台端點基底類別(認領自己平台的 entry 並送達) */
+export declare class PlatformEndpoint {
+    constructor(...args: any[]);
+}
+
+/** entry.kind 的活動事件常數 */
+export declare const ACTIVITY_KIND: string;
+
+/** 原子寫檔:先寫暫存檔再 rename */
+export declare function atomicWrite(filePath: string, data: string | Uint8Array, opts?: Record<string, unknown>): Promise<void>;
+
+/** 話題容器檔(.cbox)的讀寫類別 */
+export declare class ContextBoxFile {
+    constructor(...args: any[]);
+    static loadTopics(channelId: string, options?: Record<string, unknown>): Promise<any>;
+    static saveTopics?(...args: any[]): Promise<any>;
+    [key: string]: any;
+}
+
+/** 端點匯流排(可獨立建構的類別;createKernel 的 hub 服務) */
+export declare class EndpointsHub {
+    constructor(options?: Record<string, unknown>);
+    [key: string]: any;
+}
+
+/** 終端機模擬接入層(測試與離線 E2E) */
+export declare class MockCliCatch extends MessageCatch {
+    constructor(options?: any);
+}
