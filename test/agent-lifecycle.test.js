@@ -72,11 +72,13 @@ test('T13 日誌隱私:主控台、內核日誌、任務日誌裡都找不到訊
     const capture = captureConsole();
     let h = null;
     try {
-        h = await startAgent({ AGENT_STATE_DIR: stateDir, AGENT_DEADLINE_MS: '300' });
+        // 期限要讓「會完成」的第一個任務在整套測試同時跑、機器負載高時也來得及(300 毫秒曾讓它被計成逾時,
+        // 第一則回覆因此等不到);第二個任務的延遲遠大於期限,註定逾時
+        h = await startAgent({ AGENT_STATE_DIR: stateDir, AGENT_DEADLINE_MS: '3000' });
         h.say('@agent #delay 50 日誌哨兵XYZ123', { id: 'm1' });
         await h.untilReplies(1);
-        h.say('@agent #delay 5000 逾時哨兵ABC', { id: 'm2' });
-        await waitFor(() => h.hook.stats.timeouts === 1);
+        h.say('@agent #delay 50000 逾時哨兵ABC', { id: 'm2' });
+        await waitFor(() => h.hook.stats.timeouts === 1, 10000);
         h.say('@agent status', { id: 'c1' });
         h.say('@agent #echo 拒絕哨兵DEF', { who: 'stranger' });
         await h.settle();

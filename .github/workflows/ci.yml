@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      # 測試檔由 shell 展開,不把目錄交給 node --test(Node.js 24.22 會把目錄引數當成檔案;見 test.sh)
+      - run: node --test test/*.test.js
+        shell: bash
+      - run: node tools/gen-docs.mjs --check
+      # 核心不依賴 TypeScript:向 CI 暫時安裝的那一份借編譯器,檢查 types/index.d.ts;不寫進 package.json
+      - run: npm install --no-save typescript@5.8
+      - run: node tools/types-check.mjs
+      - run: sh test.sh
+        shell: bash

@@ -549,6 +549,8 @@ ctx.emitActivity(channelId, { activity: 'purge', target: last.id, origin: last.o
 | `sh play.sh` | 軟體在環模擬台(SITL)的入口:不帶參數是終端機體驗台 —— 生產同一條接入路徑,不載 `.env`、只載第一方目錄、模型是模擬的、資料在自清的暫存目錄。`sh play.sh web` 網頁儀表板(只綁本機) |
 | `sh play.sh run --all --check` | 一鍵跑十個情境並出報表(七個 JS 情境、三個資料情境),與基線(行為的指紋)比對,不同即結束碼 1;`sh play.sh run --data <檔.json>` 臨時跑一份資料情境(訊息腳本 + 期望的歸屬寫在 JSON 裡,不必寫 JS);`sh play.sh test` 只跑模擬台自己的測試(也在 `sh test.sh` 之內)。改了分群或助手插件之後跑一次。說明見 [tools/sitl/README.md](tools/sitl/README.md) |
 
+推送與合併請求會觸發 GitHub Actions(`ubuntu-latest` 與 `windows-latest`、Node.js 24):`npm ci` → 單元套件 → `gen-docs --check` → `types-check` → `sh test.sh`。設定檔在 `.github/workflows/ci.yml`。兩份變異檢查與 `loop-gate` 的發布層不在 CI 上 —— 改了相關程式之後在本機跑。
+
 ### 打包與部署:`dist/index.js` 不含任何插件
 
 `sh build.sh` 以 ncc 產出單檔 `dist/index.js`,**bundle 裡沒有任何插件**:
