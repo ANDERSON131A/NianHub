@@ -41,3 +41,9 @@ __pycache__/
 
 # 插件(git 外:外服整合不進版控,內核零依賴)
 /plugins/
+
+# 套件產物(npm pack 的輸出)
+/*.tgz
+
+# 回歸門檻(tools/loop-gate.mjs)保留的各步驟輸出
+/.logs/

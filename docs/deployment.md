@@ -10,7 +10,8 @@
 | 項目 | 狀態 | 依據與限制 |
 |---|---|---|
 | Node.js 26.13.0 | **已實測** | §2 的全部步驟在這個版本上跑過 |
-| Node.js 20 以上 | 宣告可用 | [package.json](../package.json) 的 `engines.node` 是 `>=20.0.0`。靜態掃描(以關鍵字比對,不是執行期的驗證)沒有發現 Node.js 20 之後才加入的 API;執行期只 import Node.js 的內建模組,沒有任何外部套件。20 到 26 之間的版本沒有實跑過 |
+| Node.js 24.22.0(Windows) | **已實測,只限回歸門檻** | 單元套件、`node tools/gen-docs.mjs --check`、`node tools/types-check.mjs`、兩份變異檢查與 `sh test.sh` 在 Git Bash 裡跑過(2026-12-25,`node tools/loop-gate.mjs --tier release`);§2 的部署步驟、`sh build.sh` 與 `sh dryrun.sh` 沒有在這個版本上實跑。這個版本把 `node --test <目錄>` 的目錄引數當成檔案去執行,所以指令稿一律由 shell 展開測試檔 |
+| Node.js 20 以上 | 宣告可用 | [package.json](../package.json) 的 `engines.node` 是 `>=20.0.0`。靜態掃描(以關鍵字比對,不是執行期的驗證)沒有發現 Node.js 20 之後才加入的 API;執行期只 import Node.js 的內建模組,沒有任何外部套件。20 到 26 之間只實跑過 24.22.0 的回歸門檻(見上) |
 | Windows(NT 10.0.26200) | **已實測** | 純 Node.js 的入口、`sh` 腳本、打包形式、無頭宿主(§3)與備份、還原、回退的演練(§7)都在 Git Bash 裡跑過;無頭宿主在這裡是以 IPC 停機測的 —— **停止訊號(SIGTERM / SIGINT)的路徑沒有在 Windows 上測過**(有測試,只在 POSIX 上執行)。`cmd.exe` 與 PowerShell 的互動操作沒有實測 |
 | Linux 主機 | 宣告可用,**未實測** | 同樣沒有外部套件。核心(`src/`)沒有平台分支;與平台有關的只有工具程式裡檔案網址的大小寫比較(Windows 的磁碟機代號不分大小寫)與第一方傳輸插件的具名管道路徑。腳本是 bash。**這份手冊的步驟還沒有在任何 Linux 環境實跑過**,§3.5 的服務管理器單元也是**未實測**的範例 |
 | 容器 | 宣告可用,**未實測** | 同 Linux 主機。容器的範例在 §3.6,**未實測** |
@@ -43,7 +44,7 @@
 | `sh play.sh test` | `node --test test/sitl.test.js test/sitl-scenarios.test.js test/sitl-data.test.js test/sitl-terminal.test.js test/sitl-web.test.js` |
 | `sh doctor.sh` 的設定檢查 | `node tools/check-settings.mjs` |
 | `sh doctor.sh --verify` 的容器檔驗證 | `node tools/verify-cbox.mjs <資料目錄>` |
-| `sh test.sh`、`sh build.sh`、`sh dryrun.sh`、`sh backup-data.sh`、`sh clean-cache.sh` | 沒有等價的單一命令(`sh test.sh` 的第一段是 `node --test test/`) |
+| `sh test.sh`、`sh build.sh`、`sh dryrun.sh`、`sh backup-data.sh`、`sh clean-cache.sh` | 沒有等價的單一命令(`sh test.sh` 的第一段是 `node --test test/*.test.js`) |
 
 - **Python 什麼時候需要。**只有兩處:執行 Python 版的參考 worker(`workers/echo.py`,接到傳輸層的跨語言範例,見 [workers/README.md](../workers/README.md));以及測試裡的 Python 項目 —— `sh test.sh` 的「stdio Python worker」一段,與 `test/transport-workers.test.js` 的 4 項。找不到名稱是 `python` 的指令時,這些項目自動標成 SKIP,其餘照常;只裝了 `python3` 而沒有 `python` 的系統,看到 SKIP 就是這個緣故。
 

@@ -15,7 +15,9 @@ trap cleanup EXIT
 
 echo "[test] 單元套件(node:test,離線守衛開啟,資料目錄隔離)..."
 tmpdata=$(mktemp -d)
-UP70_DATA_DIR="$tmpdata" node --test test/
+# 測試檔由 shell 展開,不把目錄交給 node --test:Node.js 24.22(Windows)把目錄引數當成檔案去執行
+# (Cannot find module '…\test'),整個指令稿在第一段就中止
+UP70_DATA_DIR="$tmpdata" node --test test/*.test.js
 rm -rf "$tmpdata"
 
 echo "[test] E2E 煙霧(內核 + 第一方指令插件:終端機流程;資料目錄隔離,不動真實 tempjson)..."

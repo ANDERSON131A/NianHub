@@ -18,7 +18,7 @@
   },
   "scripts": {
     "start": "node index.js",
-    "test": "node --test test/",
+    "test": "node --test test/*.test.js",
     "build": "npx ncc build index.js -o dist"
   },
   "keywords": [
