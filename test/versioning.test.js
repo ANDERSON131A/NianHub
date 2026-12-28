@@ -66,7 +66,7 @@ test('docs/versioning.md 的相對連結都指到存在的檔案', () => {
 });
 
 test('deployment.md §7.5 與 §9.2:插件 API 的現行版本、status 樣本的 versions 跟著 VERSIONS', () => {
-    const manual = read('docs', 'deployment.md');
+    const manual = read('docs', 'deployment.md').replace(/\r\n/g, '\n'); // Windows 簽出的 CRLF 不影響樣本內容
     assert.ok(manual.includes(`現行版本是 \`${VERSIONS.pluginApi}\``), '§7.5 相容表的插件 API 現行版本');
     const sample = manual.match(/^\{\n  "phase": "running",\n  "uptimeMs": <毫秒>,\n  "versions": (\{[^\n]*\}),/m);
     assert.ok(sample, '§9.2 的狀態樣本要有 versions 一列');
