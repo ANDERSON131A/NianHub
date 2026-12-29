@@ -11,6 +11,49 @@
 
 // ── 共用的資料形狀 ──────────────────────────────────────────────────
 
+export interface AgentTask {
+    id: string;
+    trigger?: unknown;
+    scope?: { topicId?: string; channelId?: string; [key: string]: unknown };
+    signal: AbortSignal;
+}
+export interface AgentTool {
+    name: string;
+    description?: string;
+    risk: 'read' | 'write';
+    schema?: Record<string, { type: 'string' | 'integer'; maxLength?: number; min?: number; max?: number }>;
+    run(args: Record<string, unknown>, task: AgentTask): unknown;
+}
+export interface AgentAdapter {
+    complete(request: { messages: Array<{ role: string; content: string }>; tools: Array<Omit<AgentTool, 'run'>> },
+        options: {signal: AbortSignal; timeoutMs: number}): Promise<{text?: string; calls?: Array<{name: string; args: Record<string, unknown>}>; usage?: {total_tokens?: number} | null}>;
+}
+export interface AgentOutcome {
+    reason: string; steps: number; calls: number; tools: string[]; usage: {total_tokens: number}; durationMs: number;
+}
+export interface AgentRuntimeOptions {
+    name?: string;
+    adapter: AgentAdapter;
+    tools?: AgentTool[];
+    authorize?(trigger: unknown, task: AgentTask): boolean | Promise<boolean>;
+    canWrite?(task: AgentTask, tool: AgentTool): boolean | Promise<boolean>;
+    memory?: { recall(query: string, task: AgentTask): unknown; record(entry: {text: string}, task: AgentTask): unknown };
+    limits?: Partial<Record<'maxSteps' | 'maxCallsPerHour' | 'maxTasksPerTopic' | 'maxWritesPerTask' | 'maxTokensPerHour' | 'deadlineMs', number>>;
+    onOutcome?(task: AgentTask, outcome: AgentOutcome): unknown;
+}
+export function createAgentRuntime(ctx: {config?: {AGENT_OWNER_IDS?: string}; provideStatus?(fn: () => Record<string, number>): void; onTeardown?(fn: () => void): void}, options: AgentRuntimeOptions): {
+    run(input: Omit<AgentTask, 'signal'> & {prompt: string; signal?: AbortSignal; context?: Array<{role: string; content: string}>}): Promise<AgentOutcome & {text: string}>;
+    status(): Record<string, number>;
+    stop(): void;
+};
+export function scriptAdapter(name: string): AgentAdapter;
+export function mentionPattern(name: string): RegExp;
+export function parseTrigger<T>(entry: T, name: string): {entry: T; text: string} | null;
+export function repliesToAgent(entry: unknown, context: unknown[], endpointId: string): boolean;
+export function controlVerb(content: string, name: string): 'status' | 'stop' | false;
+export function validateArgs(schema: NonNullable<AgentTool['schema']>, args: unknown): {ok: true; value: Record<string, unknown>} | {ok: false; reason: string};
+export function splitText(text: string, max?: number): string[];
+
 /** 來源:一則 entry 或訊息來自哪個平台的哪個頻道。平台端點據此認領送達 */
 export interface MessageOrigin {
     platform: string;

@@ -11,7 +11,7 @@
 import path from 'node:path';
 import { DEFAULT_SWEEP_PREFIXES, isMain, parseArgs, REPO_ROOT, runMutations, summary } from './mutate-lib.mjs';
 
-const AGENT = path.join(REPO_ROOT, 'plugins.d', 'agent.mjs');
+const AGENT = path.join(REPO_ROOT, 'plugins.d', 'agent', 'Runtime.js');
 const T = name => path.join(REPO_ROOT, 'test', `agent-${name}.test.js`);
 
 export const MUTATIONS = [

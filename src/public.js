@@ -7,6 +7,8 @@
 export { createKernel, ServiceRegistry, KERNEL_OPTIONS, DEMUXER_OPTIONS_FREE } from './core/Kernel.js';
 export { default } from './core/Kernel.js';
 export { VERSIONS } from './core/versions.js';
+export { createAgentRuntime, scriptAdapter, parseTrigger, repliesToAgent, controlVerb,
+    validateArgs, splitText, mentionPattern } from '../plugins.d/agent/Runtime.js';
 export { FileTopicStore, MemoryTopicStore } from './core/context/TopicStore.js';
 export {
     DefaultRoutingStrategy, ROUTING_DEFAULTS, DECISION_KINDS, ROUTING_KIT, checkStrategy

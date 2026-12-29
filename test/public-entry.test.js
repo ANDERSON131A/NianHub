@@ -22,6 +22,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'))
 const PUBLIC_EXPORTS = [
     'createKernel', 'default', 'ServiceRegistry', 'KERNEL_OPTIONS', 'DEMUXER_OPTIONS_FREE',
     'FileTopicStore', 'MemoryTopicStore',
+    'createAgentRuntime', 'scriptAdapter', 'parseTrigger', 'repliesToAgent', 'controlVerb', 'validateArgs', 'splitText', 'mentionPattern',
     'DefaultRoutingStrategy', 'ROUTING_DEFAULTS', 'DECISION_KINDS', 'ROUTING_KIT', 'checkStrategy',
     // 傳輸層(ctx.transport 的同一份內容)
     'FRAME', 'AERR', 'ANCP_MAJOR', 'REPLY_OF', 'REQUEST_OF', 'QUERY_OPS', 'JSON_BOX',
